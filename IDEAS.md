@@ -21,7 +21,7 @@ successful pick-and-raise. Ordered roughly from "do next" to "longer term".
 - **Keep the side-on camera view.** It was the single biggest improvement. Fix the Mac and the arm in place
   (tape marks on the table) so every session starts with the same geometry.
 - **Pick the camera by its AVFoundation unique ID** (the FaceTime camera is
-  `EAB7A68F-EC2B-4487-AADF-D8A91C1CB782`), not by index 0 or 1.
+  `<your-camera-unique-id>`), not by index 0 or 1.
 - **Add rubber pads to the gripper fingertips.** Today's grasp held by a corner; more friction gives more margin.
 - **Use a good contrasting mat** (plain dark cloth or paper). The white charger on wood was easy; most objects
   won't be.

@@ -1,2 +1,0 @@
-[console_scripts]
-xarm-agent = xarm_agent.__main__:main

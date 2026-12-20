@@ -1,0 +1,17 @@
+# Virtualenvs
+.venv
+.venv*/
+.venv*
+venv/
+
+# Python build artifacts
+__pycache__/
+*.pyc
+*.egg-info/
+
+# macOS
+.DS_Store
+
+# Local data
+recordings/
+*.zip

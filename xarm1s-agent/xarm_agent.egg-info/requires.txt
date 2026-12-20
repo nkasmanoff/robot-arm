@@ -1,5 +1,0 @@
-mcp<3,>=2.0
-hidapi>=0.14
-bleak>=1.0
-opencv-python-headless>=4.8
-numpy
