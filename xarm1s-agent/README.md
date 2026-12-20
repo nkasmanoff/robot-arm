@@ -1,0 +1,113 @@
+# xarm-agent: an AI agent for your xArm 1S, with eyes
+
+Runs on your Mac. It gives an AI agent (Claude Code, Claude Desktop, any MCP client) tools to
+move the Hiwonder xArm 1S over USB or Bluetooth and to take pictures with a Mac camera.
+
+| Tool | What the agent can do |
+|---|---|
+| `arm_status` | read all 6 servo positions, limits, supply voltage, saved poses |
+| `move_servos` / `move_servo` / `nudge_servo` | absolute or relative moves, with measured positions returned afterwards |
+| `hold_position` | stop where the arm is |
+| `save_pose` / `go_to_pose` / `list_poses` | named poses (e.g. `home`, `gripper_open`) |
+| `look` | take a picture with the Mac camera |
+
+Servos: 1 gripper, 2 wrist roll, 3 wrist pitch, 4 elbow, 5 shoulder, 6 base. Positions are 0-1000
+(1000 = 240 degrees). Hiwonder's parts list confirms servo 1 is the gripper and 6 sits at the base end;
+the names for 2-5 follow the chain order and are unverified, so the agent is told to nudge and look
+before trusting them. Edit `servo_names` in the config file if a label is wrong.
+
+## Setup (about 5 minutes)
+
+Arm: plug in its 7.5 V power adapter, switch it on, connect the micro-USB to the Mac (a data
+cable, not charge-only). Quit the Hiwonder PC software if it is running; only one program can hold
+the arm.
+
+```bash
+cd xarm1s-agent
+./setup.sh                          # needs Python 3.10+  (brew install python@3.12 if missing)
+.venv/bin/xarm-agent doctor         # read-only: finds the arm, reads positions, takes a camera test shot
+```
+
+`doctor` is the important step. It does not move anything. It saves a test picture to
+`~/.xarm_agent/doctor.jpg`; open it and check the camera can see the arm. macOS will ask for camera
+permission for Terminal the first time: allow it.
+
+Then, once:
+
+```bash
+.venv/bin/xarm-agent doctor --nudge 3   # optional: wiggle servo 3 by 40 units to prove movement works
+.venv/bin/xarm-agent cameras            # only if the picture was the wrong camera (iPhone via Continuity, etc.)
+.venv/bin/xarm-agent set-camera 1       #   ...then choose the right index
+.venv/bin/xarm-agent calibrate          # records safe joint limits by moving the arm by hand
+```
+
+`calibrate` makes the arm **go limp** so you can pose it by hand. Rest it in a low, folded position
+and hold it before you confirm. You move each joint through the range you consider safe; those
+become hard limits the agent cannot exceed. You can also record named poses there.
+
+## Bluetooth instead of USB
+
+```bash
+.venv/bin/xarm-agent bluetooth     # arm switched on, Hiwonder phone app closed
+.venv/bin/xarm-agent doctor
+```
+
+This remembers your arm; it is then used whenever the arm is not plugged in by USB. To force one or
+the other, set `"connection"` to `"usb"` or `"bluetooth"` in the config file. If the Bluetooth link
+drops, `hold_position` cannot reach the arm, so keep its power switch within reach.
+
+## Connect the agent
+
+Claude Code:
+```bash
+claude mcp add xarm1s -- /full/path/to/xarm1s-agent/.venv/bin/xarm-agent serve
+```
+Claude Desktop: add to `~/Library/Application Support/Claude/claude_desktop_config.json`, then quit
+and reopen:
+```json
+{"mcpServers": {"xarm1s": {"command": "/full/path/to/xarm1s-agent/.venv/bin/xarm-agent", "args": ["serve"]}}}
+```
+(`setup.sh` printed both lines with the real path filled in.)
+
+First things to say to it:
+> Check the arm's status and look at the camera. Nudge the elbow a little, tell me which way it
+> moved, then look again to confirm.
+
+The agent is told to work this way: small moves, look after each one, learn which direction each
+joint turns before bigger moves.
+
+## How it protects the arm
+
+- Every target is clamped to your calibrated limits (conservative 150-850 until you calibrate).
+- A speed guard stretches any move that would exceed ~96 degrees/second.
+- Moves are refused if the arm's current position cannot be read.
+- `hold_position` stops it. The agent is **not** given a "go limp" tool, since a limp arm falls.
+- The camera is opened only while taking a picture.
+
+Settings and poses live in `~/.xarm_agent/config.json` (speed guard, minimum move time, camera index).
+
+## Troubleshooting
+
+- **"No xArm controller found"**: arm switched on? Adapter plugged in? Data cable? The message lists
+  the HID devices macOS can see. If the arm is on but missing, send me that line.
+- **"could not open it"**: another program holds the arm. If not, allow your terminal under
+  System Settings > Privacy & Security > Input Monitoring.
+- **"No valid reply"**: the controller was found but did not answer the read command. Paste the
+  `doctor` output back to me. Hiwonder documents a serial port for development on the 1S, and this
+  USB protocol is community-documented, so this is the one thing I could not verify without your arm.
+- **Camera fails or is black only inside Claude Desktop**: macOS ties camera permission to the app
+  that launches the program. Use Claude Code from Terminal (which already has permission), or run
+  `xarm-agent serve --http` in Terminal and `claude mcp add --transport http xarm1s http://127.0.0.1:8765/mcp`.
+- **Arm beeps constantly**: Hiwonder's FAQ lists this for the 1S; their support address is
+  support@hiwonder.com.
+- **`No module named 'xarm_agent'`**: usually iCloud Drive hiding files in `.venv` (Python skips hidden
+  `.pth` files). Re-run `./setup.sh`; it keeps the environment in `.venv.nosync`, which iCloud leaves alone.
+- `pip` fails to build `hidapi`: run `xcode-select --install` and re-run `./setup.sh`.
+
+## What was and was not verified
+
+Tested here, against a simulated controller (no physical arm): packet encoding against the byte
+layout documented for this controller family, position/battery parsing, limit clamping and the speed
+guard, the pose tools, the calibrate flow, and the MCP server end to end over stdio and HTTP
+(`python -m unittest discover -s tests -t .`, 43 tests). Not tested: your actual xArm 1S board and
+Mac camera. `doctor` is built to find out safely.
