@@ -22,6 +22,9 @@ def config_path() -> Path:
 
 DEFAULTS: dict = {
     "camera_index": 0,
+    # "auto" = Pi camera module (picamera2) on Linux if one is found, else OpenCV.
+    # Or "opencv" / "picamera2".
+    "camera_backend": "auto",
     # "auto" = USB if plugged in, otherwise the saved Bluetooth arm. Or "usb" / "bluetooth".
     "connection": "auto",
     # Set by `xarm-agent bluetooth`. Nothing is connected to over Bluetooth without it.
@@ -65,6 +68,9 @@ def load() -> dict:
     env_cam = os.environ.get("XARM_CAMERA_INDEX")
     if env_cam not in (None, ""):
         cfg["camera_index"] = int(env_cam)
+    env_backend = os.environ.get("XARM_CAMERA_BACKEND")
+    if env_backend not in (None, ""):
+        cfg["camera_backend"] = env_backend
     return cfg
 
 

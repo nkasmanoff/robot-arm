@@ -86,6 +86,23 @@ joint turns before bigger moves.
 
 Settings and poses live in `~/.xarm_agent/config.json` (speed guard, minimum move time, camera index).
 
+## Raspberry Pi 5
+
+The same code runs on a Pi 5 (Raspberry Pi OS Bookworm, 64-bit). Bluetooth uses BlueZ through
+`bleak`. For the Pi camera module (ribbon cable), which plain OpenCV cannot open, install picamera2
+**before** running setup:
+
+```bash
+sudo apt install python3-picamera2
+./setup.sh                        # sees picamera2 and builds the venv with --system-site-packages
+.venv/bin/xarm-agent bluetooth    # re-pair: on Linux the arm has a MAC address, not the Mac's ID
+.venv/bin/xarm-agent cameras      # backend "auto" picks picamera2 when a camera module is present
+```
+
+Set the backend explicitly with `xarm-agent set-camera N --backend picamera2` (or `opencv` for a USB
+webcam), or the `XARM_CAMERA_BACKEND` environment variable. Over USB instead of Bluetooth, Linux
+needs a udev rule before a non-root user can open the arm's HID device.
+
 ## Troubleshooting
 
 - **"No xArm controller found"**: arm switched on? Adapter plugged in? Data cable? The message lists
@@ -109,5 +126,5 @@ Settings and poses live in `~/.xarm_agent/config.json` (speed guard, minimum mov
 Tested here, against a simulated controller (no physical arm): packet encoding against the byte
 layout documented for this controller family, position/battery parsing, limit clamping and the speed
 guard, the pose tools, the calibrate flow, and the MCP server end to end over stdio and HTTP
-(`python -m unittest discover -s tests -t .`, 43 tests). Not tested: your actual xArm 1S board and
+(`python -m unittest discover -s tests -t .`, 49 tests). Not tested: your actual xArm 1S board and
 Mac camera. `doctor` is built to find out safely.

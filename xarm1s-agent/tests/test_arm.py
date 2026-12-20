@@ -230,6 +230,100 @@ class ConfigAndCameraTests(unittest.TestCase):
         self.assertEqual(img.shape[:2], (576, 1024))
 
 
+class FakePicamera2:
+    """Stands in for picamera2.Picamera2: one camera module, dark first frames."""
+    cameras = [{"Model": "imx708", "Id": "/base/axi/pcie@120000/rp1/i2c@88000/imx708@1a", "Num": 0}]
+    opened = []
+
+    def __init__(self, camera_num=0):
+        if camera_num >= len(self.cameras):
+            raise IndexError("camera_num out of range")
+        self.num, self.config, self.started, self.closed, self.reads = camera_num, None, False, False, 0
+        FakePicamera2.opened.append(self)
+
+    @classmethod
+    def global_camera_info(cls):
+        return cls.cameras
+
+    def create_video_configuration(self, main):
+        return {"main": main}
+
+    def configure(self, cfg):
+        self.config = cfg
+
+    def start(self):
+        self.started = True
+
+    def capture_array(self, name):
+        self.reads += 1
+        w, h = self.config["main"]["size"]
+        return np.full((h, w, 3), 0 if self.reads < 3 else 100, np.uint8)
+
+    def stop(self):
+        self.started = False
+
+    def close(self):
+        self.closed = True
+
+
+class CameraBackendTests(unittest.TestCase):
+    def setUp(self):
+        self.real_cls, self.real_platform = camera._picamera2_class, camera.sys.platform
+        FakePicamera2.opened = []
+
+    def tearDown(self):
+        camera._picamera2_class, camera.sys.platform = self.real_cls, self.real_platform
+
+    def use(self, cls, platform="linux"):
+        camera._picamera2_class = lambda: cls
+        camera.sys.platform = platform
+
+    def test_auto_picks_picamera2_for_a_pi_camera_module(self):
+        self.use(FakePicamera2)
+        self.assertEqual(camera.resolve_backend("auto"), "picamera2")
+
+    def test_auto_uses_opencv_on_mac_without_picamera2_or_with_only_usb(self):
+        self.use(FakePicamera2, "darwin")
+        self.assertEqual(camera.resolve_backend("auto"), "opencv")
+        self.use(None)
+        self.assertEqual(camera.resolve_backend("auto"), "opencv")
+
+        class UsbOnly(FakePicamera2):
+            cameras = [{"Id": "/base/axi/pcie@120000/rp1/usb@200000-1:1.0-046d:0825", "Num": 0}]
+        self.use(UsbOnly)
+        self.assertEqual(camera.resolve_backend("auto"), "opencv")
+
+    def test_explicit_and_unknown_backends(self):
+        self.use(None)
+        self.assertEqual(camera.resolve_backend("picamera2"), "picamera2")
+        with self.assertRaisesRegex(camera.CameraError, "Unknown camera backend"):
+            camera.resolve_backend("v4l")
+
+    def test_picamera2_capture_waits_for_exposure_and_closes(self):
+        self.use(FakePicamera2)
+        frame = camera.grab_frame(0, warmup=4, backend="picamera2")
+        self.assertEqual(frame.shape, (720, 1280, 3))
+        self.assertGreater(frame.mean(), 3)
+        cam = FakePicamera2.opened[-1]
+        self.assertEqual(cam.config["main"]["format"], "RGB888")
+        self.assertTrue(cam.closed)
+        self.assertFalse(cam.started)
+        self.assertTrue(camera.capture_jpeg(0, 640, backend="auto").startswith(b"\xff\xd8"))
+
+    def test_picamera2_errors_are_camera_errors(self):
+        self.use(None)
+        with self.assertRaisesRegex(camera.CameraError, "apt install python3-picamera2"):
+            camera.grab_frame(0, backend="picamera2")
+        self.use(FakePicamera2)
+        with self.assertRaisesRegex(camera.CameraError, "Could not open Pi camera 3"):
+            camera.grab_frame(3, backend="picamera2")
+
+    def test_probe_only_tries_cameras_libcamera_lists(self):
+        self.use(FakePicamera2)
+        found = camera.probe_cameras(4)
+        self.assertEqual([(c["index"], c["backend"], c["ok"]) for c in found], [(0, "picamera2", True)])
+
+
 class ServerTests(unittest.TestCase):
     def setUp(self):
         from xarm_agent import server
@@ -283,9 +377,10 @@ class ServerTests(unittest.TestCase):
 
     def test_look_returns_image(self):
         calls = []
-        self.server.camera.capture_jpeg = lambda idx, width: calls.append((idx, width)) or b"\xff\xd8fake"
+        self.server.camera.capture_jpeg = (lambda idx, width, backend: calls.append((idx, width, backend))
+                                          or b"\xff\xd8fake")
         img = asyncio.run(self.server.look())
-        self.assertEqual(calls, [(0, 1024)])
+        self.assertEqual(calls, [(0, 1024, "auto")])
         self.assertEqual(img.data, b"\xff\xd8fake")
 
     def test_usb_failure_drops_connection_for_reconnect(self):

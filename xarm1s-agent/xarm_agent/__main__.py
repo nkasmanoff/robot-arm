@@ -67,14 +67,15 @@ def cmd_doctor(args) -> int:
 
     print("\n2. Camera")
     try:
-        frame = camera.grab_frame(cfg["camera_index"])
+        backend = camera.resolve_backend(cfg["camera_backend"])
+        frame = camera.grab_frame(cfg["camera_index"], backend=backend)
         out = config.home() / "doctor.jpg"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(camera.encode_jpeg(frame))
         h, w = frame.shape[:2]
-        print(f"   camera {cfg['camera_index']}: {w}x{h}, brightness {frame.mean():.0f}/255 -> saved {out}")
+        print(f"   camera {cfg['camera_index']} ({backend}): {w}x{h}, brightness {frame.mean():.0f}/255 -> saved {out}")
         if frame.mean() < 5:
-            print("   WARNING: the picture is almost black. Camera covered, or macOS blocked access?")
+            print("   WARNING: the picture is almost black. Camera covered, or access blocked?")
     except camera.CameraError as exc:
         problems += 1
         print(f"   FAIL: {exc}")
@@ -95,7 +96,7 @@ def cmd_bluetooth(args) -> int:
         cfg["ble_address"] = None
         print(f"Forgot the Bluetooth arm. Saved to {config.save(cfg)}")
         return 0
-    print("Scanning for Bluetooth devices named xArm (macOS may ask for permission)...")
+    print("Scanning for Bluetooth devices named xArm (the OS may ask for permission)...")
     arms = ble.scan()
     for a in arms:
         print(f"  {a['name']}  {a['address']}  signal {a['rssi']} dBm")
@@ -121,9 +122,10 @@ def cmd_bluetooth(args) -> int:
 def cmd_cameras(args) -> int:
     out_dir = config.home() / "cameras"
     out_dir.mkdir(parents=True, exist_ok=True)
-    print("Probing camera indexes (macOS may ask for camera permission)...")
+    backend = camera.resolve_backend(args.backend or config.load()["camera_backend"])
+    print(f"Probing camera indexes with {backend} (the OS may ask for camera permission)...")
     any_ok = False
-    for cam in camera.probe_cameras(args.max_index):
+    for cam in camera.probe_cameras(args.max_index, backend=backend):
         if cam["ok"]:
             any_ok = True
             path = out_dir / f"camera_{cam['index']}.jpg"
@@ -132,15 +134,17 @@ def cmd_cameras(args) -> int:
         else:
             print(f"  index {cam['index']}: not available")
     if any_ok:
-        print(f"\nOpen the pictures (open {out_dir}), then pick the one that sees the arm:")
-        print("  xarm-agent set-camera N")
+        print(f"\nOpen the pictures in {out_dir}, then pick the one that sees the arm:")
+        print(f"  xarm-agent set-camera N --backend {backend}")
     return 0 if any_ok else 1
 
 
 def cmd_set_camera(args) -> int:
     cfg = config.load()
     cfg["camera_index"] = args.index
-    print(f"Saved camera_index={args.index} to {config.save(cfg)}")
+    if args.backend:
+        cfg["camera_backend"] = args.backend
+    print(f"Saved camera_index={args.index}, camera_backend={cfg['camera_backend']} to {config.save(cfg)}")
     return 0
 
 
@@ -261,10 +265,12 @@ def main(argv: list[str] | None = None) -> int:
 
     c = sub.add_parser("cameras", help="list cameras and save a test picture from each")
     c.add_argument("--max-index", type=int, default=4)
+    c.add_argument("--backend", choices=camera.BACKENDS, help="default: the configured backend")
     c.set_defaults(fn=cmd_cameras)
 
     s = sub.add_parser("set-camera", help="choose which camera the agent uses")
     s.add_argument("index", type=int)
+    s.add_argument("--backend", choices=camera.BACKENDS, help="opencv (Mac / USB webcam), picamera2 (Pi camera module) or auto")
     s.set_defaults(fn=cmd_set_camera)
 
     k = sub.add_parser("calibrate", help="record safe joint limits by moving the arm by hand")

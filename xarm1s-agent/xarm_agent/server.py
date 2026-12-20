@@ -1,4 +1,4 @@
-"""MCP server: lets an AI agent move the xArm 1S and look through the Mac camera."""
+"""MCP server: lets an AI agent move the xArm 1S and look through a camera."""
 from __future__ import annotations
 
 import asyncio
@@ -195,11 +195,12 @@ async def go_to_pose(name: str, duration_ms: int = 2000) -> dict:
 @mcp.tool()
 @_friendly
 async def look(camera_index: int | None = None, max_width: int = 1024) -> Image:
-    """Take a picture with the Mac camera and return it. Use it to see the arm and the scene
+    """Take a picture with the camera and return it. Use it to see the arm and the scene
     before and after moving. camera_index defaults to the configured camera."""
-    idx = config.load()["camera_index"] if camera_index is None else camera_index
+    cfg = config.load()
+    idx = cfg["camera_index"] if camera_index is None else camera_index
     width = min(max(int(max_width), 320), 1920)
-    data = await asyncio.to_thread(camera.capture_jpeg, idx, width)
+    data = await asyncio.to_thread(camera.capture_jpeg, idx, width, backend=cfg["camera_backend"])
     return Image(data=data, format="jpeg")
 
 
