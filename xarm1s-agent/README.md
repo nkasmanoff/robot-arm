@@ -7,9 +7,14 @@ move the Hiwonder xArm 1S over USB or Bluetooth and to take pictures with a Mac 
 |---|---|
 | `arm_status` | read all 6 servo positions, limits, supply voltage, saved poses |
 | `move_servos` / `move_servo` / `nudge_servo` | absolute or relative moves, with measured positions returned afterwards |
-| `hold_position` | stop where the arm is |
+| `hold_position` | stop where the arm is (also stops a running plan) |
 | `save_pose` / `go_to_pose` / `list_poses` | named poses (e.g. `home`, `gripper_open`) |
-| `look` | take a picture with the Mac camera |
+| `look` | take a picture; `crop=[x0,y0,x1,y1]`, `zoom`, `grid=true` (labelled in full-frame coordinates) and `save_as` for a kept copy |
+| `dry_run_plan` | check a multi-step plan without moving: clamping, speeds, big jumps, predicted end positions, time |
+| `run_plan` | run a checked plan in chunks of at most 6 steps, stopping on errors or a joint that ends far from its target; `snapshots=true` saves before/after pictures |
+| `grasp` | close the gripper in small steps and report whether it stalled on something |
+| `measure_empty_grip` | with the user's confirmation that the gripper is empty, record where it stops when closed on nothing, so `grasp` can say `holding` true/false |
+| `recent_actions` | the journal of what was run recently (shared context for subagents) |
 
 Servos: 1 gripper, 2 wrist roll, 3 wrist pitch, 4 elbow, 5 shoulder, 6 base. Positions are 0-1000
 (1000 = 240 degrees). Hiwonder's parts list confirms servo 1 is the gripper and 6 sits at the base end;
@@ -76,11 +81,59 @@ First things to say to it:
 The agent is told to work this way: small moves, look after each one, learn which direction each
 joint turns before bigger moves.
 
+## Planning with subagents (Claude Code)
+
+For goals that take several coordinated moves, the repo root has Claude Code subagents in
+`.claude/agents/`, a skill in `.claude/skills/arm-task/`, and a `CLAUDE.md` with the rules. Start
+`claude` **from the repo root** (or copy `.claude/agents` and `.claude/skills` to `~/.claude/`), and
+register the MCP server under the name `xarm1s` as shown above. Then:
+
+```
+/arm-task put the white charger in the bowl
+```
+
+```
+main agent (orchestrator, the only one that can move the arm)
+ ├─ scene-analyst         looks, reports objects as coordinates on the camera frame
+ ├─ arm-planner × 2-3     in parallel: "safest", "fastest", "observable"; each runs dry_run_plan
+ ├─ plan-critic           checks all candidates, approves/fixes one, splits it into chunks
+ ├─ run_plan (chunks of ≤6, before/after snapshots)
+ └─ step-verifier         compares the pictures and joint readings with what was expected
+```
+
+The subagents have explicit read-only tool lists (a test in `tests/test_agent_files.py` fails if
+one gains a movement tool). They do not see the conversation, so the orchestrator passes the goal,
+scene report and what it has learned about each joint's direction in every prompt, and
+`recent_actions` gives them the log of what ran. If a check fails the orchestrator calls
+`hold_position`, updates what it knows, and replans, at most twice.
+
+For small jobs (one nudge, one picture) the agent skips all this. Each extra agent costs time, and
+the pipeline is for tasks where a wrong guess is more expensive than a minute of planning.
+
+There is no calibrated mapping from camera pixels to joint positions, so the planners are told to
+approach in stages and let the verifier check against zoomed pictures. That is the weakest part
+of the system; see `IDEAS.md` for calibration with markers or a second camera.
+
+## Trying it without the arm
+
+```bash
+.venv/bin/xarm-agent serve --simulate     # stdio MCP server against a simulated controller
+```
+
+It uses a drawn side view labelled "SIMULATED CAMERA" and a separate data folder
+(`~/.xarm_agent_sim`), so your real config and poses are untouched. Set `XARM_SIM_OBJECT=575` to
+pretend an object stops the gripper at that position. It is for trying agents and plans; it says
+nothing about how the real arm behaves.
+
 ## How it protects the arm
 
 - Every target is clamped to your calibrated limits (conservative 150-850 until you calibrate).
 - A speed guard stretches any move that would exceed ~96 degrees/second.
 - Moves are refused if the arm's current position cannot be read.
+- `run_plan` checks the whole plan before moving anything, runs at most 6 steps per call, and stops
+  if a joint ends more than `plan_tolerance` (40) units from its target.
+- `grasp` squeezes only a few units past the point where the fingers stall, to avoid stalling the
+  gripper servo against an object.
 - `hold_position` stops it. The agent is **not** given a "go limp" tool, since a limp arm falls.
 - The camera is opened only while taking a picture.
 
@@ -125,6 +178,12 @@ needs a udev rule before a non-root user can open the arm's HID device.
 
 Tested here, against a simulated controller (no physical arm): packet encoding against the byte
 layout documented for this controller family, position/battery parsing, limit clamping and the speed
-guard, the pose tools, the calibrate flow, and the MCP server end to end over stdio and HTTP
-(`python -m unittest discover -s tests -t .`, 49 tests). Not tested: your actual xArm 1S board and
-Mac camera. `doctor` is built to find out safely.
+guard, the pose tools, the calibrate flow, Bluetooth packet handling, plan checking and chunked
+running, the `grasp` stall logic, the journal, the camera crop/zoom/grid output, the subagent files'
+tool lists, and the MCP server end to end over stdio (`python -m unittest discover -s tests -t .`,
+103 tests).
+
+Not tested: a real xArm 1S, a real camera, and Claude Code actually loading and running the subagents
+(they were written to its documented format but never launched here). The `grasp` stall thresholds
+(`gap_units`, `squeeze_units`) are guesses until tried on the real gripper; `doctor` and a first
+`grasp` with nothing in the gripper are the safe ways to find out.

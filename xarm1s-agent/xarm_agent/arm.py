@@ -381,6 +381,69 @@ class Arm:
         self._write(encode_move(current, 100))
         return current
 
+    def grasp(self, close_to: int, servo_id: int = 1, step_units: int = 20, step_ms: int = 200,
+              gap_units: int = 25, squeeze_units: int = 8, empty_closed: int | None = None,
+              margin: int = 8) -> dict:
+        """Close one servo (the gripper) in small steps and report whether something stopped it.
+
+        The command advances `step_units` at a time. A free servo follows within a few units;
+        one blocked by an object falls behind. When the command is more than `gap_units` ahead
+        of the measured position the gripper has stalled. It is then commanded only
+        `squeeze_units` past where it stopped, so it does not keep crushing the object.
+
+        `empty_closed` is where the gripper stops when it closes on nothing (defaults to the
+        gripper_empty_closed setting). A stall clearly short of it, by more than `margin`,
+        means something is between the fingers. Without it, `holding` is None for a stall.
+        """
+        if servo_id not in SERVO_IDS:
+            raise ArmError(f"Invalid servo id {servo_id}; use 1-6.")
+        if not POS_MIN <= close_to <= POS_MAX:
+            raise ArmError(f"close_to {close_to} is outside 0-1000 (servo units, not degrees).")
+        if not (5 <= step_units <= 60 and 100 <= step_ms <= 1000):
+            raise ArmError("step_units must be 5-60 and step_ms 100-1000.")
+        if step_units * 1000 / step_ms > float(self.cfg["max_speed_units_per_s"]) > 0:
+            raise ArmError("step_units / step_ms exceeds the speed guard; use smaller steps or a longer step_ms.")
+        start = self.positions((servo_id,))[servo_id]
+        lo, hi = config.limits_for(self.cfg, servo_id)
+        target = min(max(close_to, lo), hi)
+        notes: list[str] = []
+        if target != close_to:
+            notes.append(f"close_to {close_to} clamped to {target} (limits {lo}-{hi})")
+        if empty_closed is None:
+            empty_closed = self.cfg.get("gripper_empty_closed")
+        direction = 1 if target >= start else -1
+        cmd, pos, stalled, trace = start, start, False, [start]
+        for _ in range(abs(target - start) // step_units + 3):
+            if (target - cmd) * direction <= 0:
+                break
+            cmd += direction * step_units
+            if (cmd - target) * direction > 0:
+                cmd = target
+            self._write(encode_move({servo_id: to_range(cmd)}, step_ms))
+            self._sleep(step_ms / 1000 + 0.05)
+            pos = self.positions((servo_id,))[servo_id]
+            trace.append(pos)
+            if (cmd - pos) * direction > gap_units:
+                stalled = True
+                break
+        squeeze = None
+        if stalled:
+            squeeze = to_range(pos + direction * squeeze_units)
+            self._write(encode_move({servo_id: squeeze}, 150))
+            self._sleep(0.35)
+            pos = self.positions((servo_id,))[servo_id]
+            if empty_closed is None:
+                holding = None
+                notes.append("stalled, but gripper_empty_closed is not measured, so holding can't be "
+                             "judged; look at the gripper, or run measure_empty_grip with nothing between the fingers")
+            else:
+                holding = (empty_closed - pos) * direction > margin
+        else:
+            holding = False        # the servo followed the command all the way: nothing blocked it
+        return {"servo": servo_id, "started_at": start, "target": target, "stopped_at": pos,
+                "stalled": stalled, "holding": holding, "empty_closed": empty_closed,
+                "squeeze_command": squeeze, "trace": trace, "notes": notes}
+
     def relax(self) -> None:
         """Power the servos down. The arm goes limp and will drop under gravity."""
         self._write(encode_off(SERVO_IDS))

@@ -35,6 +35,15 @@ DEFAULTS: dict = {
     "min_duration_ms": 300,
     # False until `xarm-agent calibrate` has recorded real joint limits.
     "calibrated": False,
+    # Where the gripper stops when it closes on nothing. Set by the measure_empty_grip tool;
+    # it lets `grasp` tell "holding something" from "closed on air".
+    "gripper_empty_closed": None,
+    # Planning: run_plan stops when a servo ends further than this from its target.
+    "plan_tolerance": 40,
+    # dry_run_plan warns when one servo travels further than this in a single step.
+    "big_jump_units": 250,
+    # Most steps run_plan executes per call, so the agent checks in between chunks.
+    "max_plan_chunk": 6,
     # Conservative until calibrated. Positions are 0-1000.
     "limits": {str(i): [150, 850] for i in range(1, 7)},
     # Labels for the agent. Hiwonder's parts list confirms 1 = gripper and 6 = base

@@ -6,6 +6,7 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 from . import camera, config
 from .arm import SERVO_IDS, Arm, ArmError, degrees, to_range
@@ -245,6 +246,12 @@ def cmd_calibrate(args) -> int:
 
 # ---------------------------------------------------------------------------
 def cmd_serve(args) -> int:
+    if args.simulate:
+        # A pretend arm and camera, with their own settings folder so poses and limits recorded
+        # while rehearsing never end up in the real configuration.
+        os.environ["XARM_SIMULATE"] = "1"
+        os.environ.setdefault("XARM_AGENT_HOME", str(Path.home() / ".xarm_agent_sim"))
+        print("SIMULATION: no arm or camera is used. Settings in " + str(config.home()), file=sys.stderr)
     from . import server
     server.run(http=args.http, host=args.host, port=args.port)
     return 0
@@ -280,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--http", action="store_true", help="serve on http://HOST:PORT/mcp instead of stdio")
     v.add_argument("--host", default="127.0.0.1")
     v.add_argument("--port", type=int, default=8765)
+    v.add_argument("--simulate", action="store_true",
+                   help="use a pretend arm and camera, to rehearse an agent workflow safely")
     v.set_defaults(fn=cmd_serve)
 
     args = p.parse_args(argv)

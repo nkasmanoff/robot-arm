@@ -3,6 +3,19 @@
 Written 2026-12-20, after the first session: Bluetooth control, a gripper test, one dragged charger, then one
 successful pick-and-raise. Ordered roughly from "do next" to "longer term".
 
+**Status, 2026-12-21** (subagent planning branch; all of it tested against the simulator only, none on the arm):
+
+- Done: `look(crop, zoom, grid, save_as)`; `grasp` with stall detection and `measure_empty_grip`;
+  `dry_run_plan` / `run_plan` (checked, chunked, stop on error, before/after snapshots); a session journal
+  (`recent_actions`); Claude Code subagents (`scene-analyst`, `arm-planner`, `plan-critic`, `step-verifier`),
+  the `/arm-task` skill and `CLAUDE.md`; `serve --simulate`.
+- Not done: `move_tip(dx, dz)` (needs calibrated kinematics), `record`, camera by unique ID, closed-loop
+  correction of joint shortfall, a second camera or fiducials, a keep-out zone, a kill switch, LeRobot/ACT,
+  local models.
+- Not the same as section 3: the subagents plan, but each step is still a tool call through Claude Code. A
+  standalone program that holds the plan and runs the fast loop locally (calling a model only to plan
+  or recover) would be the next step toward cutting the 30-60 s per step.
+
 ## What slowed us down today
 
 | Problem | Cost | Fix (below) |

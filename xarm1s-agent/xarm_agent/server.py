@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 import os
+import re
 import threading
+from datetime import datetime
 
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import camera, config
+from . import camera, config, journal, plan
 from .arm import SERVO_IDS, Arm, ArmError, ArmIOError, degrees, to_range
 
 INSTRUCTIONS = """\
@@ -30,30 +33,79 @@ How to work safely:
 - The camera may not be pointed at the arm. If you cannot see it, say so and ask the
   user to reposition the camera instead of guessing.
 - Keep payloads light and stop (hold_position) if anything looks wrong.
+
+Multi-step jobs (pick and place):
+- Write the job as a list of steps, check it with dry_run_plan (nothing moves), then run it
+  with run_plan a few steps at a time and look between chunks. Do not run a plan you have
+  not checked.
+- look takes crop=[x0,y0,x1,y1] (fractions of the full frame), zoom, and grid=true. The grid
+  is labelled with full-frame coordinates, so you can say where something is and zoom in.
+- look(save_as="before_step3") keeps the picture on disk so a second agent can compare
+  before and after. recent_actions shows what has already been done.
+- grasp closes the gripper gently and reports whether something stopped it.
 """
 
 mcp = MCPServer("xarm1s", instructions=INSTRUCTIONS)
 
+# Tools that only read state are left out of the session journal.
+_NOT_LOGGED = {"arm_status", "list_poses", "recent_actions", "dry_run_plan"}
+_SUMMARY_KEYS = ("commanded", "positions_after", "notes", "pose", "saved", "holding_at", "started_at",
+                 "duration_ms", "stalled", "holding", "stopped_at", "target", "ran", "next_index", "done",
+                 "stopped", "warnings", "saved_gripper_empty_closed", "snapshots")
+
+
+def _summarize(result):
+    if isinstance(result, dict):
+        return {k: result[k] for k in _SUMMARY_KEYS if k in result}
+    if isinstance(result, list):
+        return [item for item in result if isinstance(item, str)]
+    return type(result).__name__
+
 
 def _friendly(fn):
-    """Report arm / camera / config problems to the agent with their real message.
-    (The SDK hides the text of any exception that is not a ToolError.)"""
+    """Report arm / camera / config problems to the agent with their real message (the SDK hides
+    the text of any exception that is not a ToolError), and journal what each tool did."""
+    signature = inspect.signature(fn)
+    name = fn.__name__
+
+    def log(args, kwargs, ok, summary):
+        if name in _NOT_LOGGED:
+            return
+        try:
+            bound = dict(signature.bind_partial(*args, **kwargs).arguments)
+        except TypeError:
+            bound = {}
+        journal.record(name, bound, ok, summary)
+
     @functools.wraps(fn)
     async def wrapper(*args, **kwargs):
         try:
-            return await fn(*args, **kwargs)
+            result = await fn(*args, **kwargs)
         except (RuntimeError, OSError) as exc:   # ArmError, CameraError, bad config JSON, USB errors
+            log(args, kwargs, False, str(exc))
             raise ToolError(str(exc)) from exc
+        log(args, kwargs, True, _summarize(result))
+        return result
     return wrapper
+
 
 _state: dict = {"arm": None}
 _state_lock = threading.Lock()
+_plan_lock = threading.Lock()
+
+
+def _simulating() -> bool:
+    return os.environ.get("XARM_SIMULATE") == "1"
 
 
 def _get_arm() -> Arm:
     with _state_lock:
         if _state["arm"] is None:
-            _state["arm"] = Arm.connect(serial=os.environ.get("XARM_SERIAL") or None)
+            if _simulating():
+                from . import sim
+                _state["arm"] = sim.make_arm()
+            else:
+                _state["arm"] = Arm.connect(serial=os.environ.get("XARM_SERIAL") or None)
         arm = _state["arm"]
         arm.cfg = config.load()  # pick up calibration changes without a restart
         return arm
@@ -101,11 +153,32 @@ def _status(arm: Arm) -> dict:
         "battery_volts": arm.battery_voltage(),
         "poses": {name: sorted(int(k) for k in p) for name, p in cfg["poses"].items()},
         "calibrated": cfg["calibrated"],
+        "gripper_empty_closed": cfg["gripper_empty_closed"],
     }
+    if _simulating():
+        out["simulated"] = True
     if not cfg["calibrated"]:
         out["warning"] = ("Joint limits are conservative defaults, not measured. Ask the user to run "
                           "`xarm-agent calibrate`; until then keep moves small.")
     return out
+
+
+def _grab_frame(cfg: dict, index: int):
+    if _simulating():
+        from . import sim
+        return sim.synthetic_frame(_get_arm().positions())
+    return camera.grab_frame(index, backend=cfg["camera_backend"])
+
+
+def _save_snapshot(data: bytes, label: str) -> str:
+    label = re.sub(r"[^a-z0-9_-]+", "-", label.lower()).strip("-")[:40] or "snap"
+    folder = config.home() / "snapshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{datetime.now():%Y%m%d-%H%M%S-%f}-{label}.jpg"
+    path.write_bytes(data)
+    for old in sorted(folder.glob("*.jpg"))[:-300]:      # keep the newest 300
+        old.unlink(missing_ok=True)
+    return str(path)
 
 
 @mcp.tool()
@@ -146,7 +219,9 @@ async def nudge_servo(servo_id: int, delta: int, duration_ms: int = 800) -> dict
 @mcp.tool()
 @_friendly
 async def hold_position() -> dict:
-    """Stop any movement right now by commanding every servo to stay where it currently is."""
+    """Stop any movement right now by commanding every servo to stay where it currently is. Also
+    stops a run_plan chunk after its current step."""
+    plan.abort.set()
     pos = await asyncio.to_thread(_with_arm, lambda a: a.hold())
     return {"holding_at": pos}
 
@@ -194,14 +269,140 @@ async def go_to_pose(name: str, duration_ms: int = 2000) -> dict:
 
 @mcp.tool()
 @_friendly
-async def look(camera_index: int | None = None, max_width: int = 1024) -> Image:
-    """Take a picture with the camera and return it. Use it to see the arm and the scene
-    before and after moving. camera_index defaults to the configured camera."""
+async def look(camera_index: int | None = None, max_width: int = 1024, crop: list[float] | None = None,
+               zoom: float = 1.0, grid: bool = False, save_as: str | None = None) -> list:
+    """Take a picture with the camera. Use it to see the arm and the scene before and after moving.
+
+    crop: [x0, y0, x1, y1] as fractions of the full frame (0,0 = top left, 1,1 = bottom right),
+        e.g. [0.4, 0.5, 0.8, 0.9] to look closely at the lower middle. Most decisions are best made
+        from a zoomed crop.
+    zoom: extra magnification of the cropped area, 1-4.
+    grid: draw labelled lines every 0.1 of the FULL frame. The labels stay full-frame coordinates
+        in a crop, so you can read a position off the picture and pass it back as a new crop.
+    save_as: a short label (e.g. "before_step3"). The picture is also saved on disk and its path is
+        returned, so another agent can open it later.
+    camera_index defaults to the configured camera."""
     cfg = config.load()
     idx = cfg["camera_index"] if camera_index is None else camera_index
     width = min(max(int(max_width), 320), 1920)
-    data = await asyncio.to_thread(camera.capture_jpeg, idx, width, backend=cfg["camera_backend"])
-    return Image(data=data, format="jpeg")
+    box = camera.parse_crop(crop)                       # reject a bad crop before opening the camera
+    frame = await asyncio.to_thread(_grab_frame, cfg, idx)
+    data, info = camera.render_view(frame, box, zoom, grid, width)
+    lines = [f"view: crop={info['crop']} zoom={info['zoom']} size={info['size']} full_frame={info['frame']}"
+             + (" grid=every 0.1 of the full frame" if grid else "")]
+    if save_as:
+        lines.append(f"saved: {_save_snapshot(data, save_as)}")
+    return [Image(data=data, format="jpeg"), "\n".join(lines)]
+
+
+@mcp.tool()
+@_friendly
+async def recent_actions(n: int = 15) -> dict:
+    """The last n actions taken with the arm and camera (moves, grasps, poses, plan chunks, looks),
+    oldest first, from the session log. Read-only. Use it to see what has already happened, for
+    example before re-planning after something went wrong."""
+    return {"actions": await asyncio.to_thread(journal.recent, min(max(int(n), 1), 60))}
+
+
+@mcp.tool()
+@_friendly
+async def dry_run_plan(steps: list[dict], from_positions: dict[str, int] | None = None) -> dict:
+    """Check a plan WITHOUT moving the arm. Predicts each step's final joint targets (after limit
+    clamping), its duration (after the speed guard), how far each joint travels, and flags
+    problems: unknown poses, bad servo ids, clamped or very large moves, uncalibrated limits.
+
+    steps: a list of objects, each with an "action":
+      {"action": "move",  "targets": {"6": 520, "5": 400}, "duration_ms": 1500}
+      {"action": "nudge", "servo_id": 4, "delta": -40, "duration_ms": 800}
+      {"action": "pose",  "name": "home", "duration_ms": 2000}
+      {"action": "grasp", "close_to": 620}
+      {"action": "wait",  "ms": 500}
+    Any step may also have "id", "expect" (what should be true afterwards, in plain words, for a
+    verifier) and "note".
+    from_positions: optional start positions (servo id -> position); defaults to the arm's current ones.
+    Returns ok, errors, warnings, per-step predictions, the predicted end positions and total seconds."""
+    cfg = config.load()
+    partial = {int(k): int(v) for k, v in (from_positions or {}).items()}
+    if set(partial) >= set(SERVO_IDS):
+        return plan.check(steps, partial, cfg)
+    return await asyncio.to_thread(_with_arm, lambda a: plan.check(steps, {**a.positions(), **partial}, cfg))
+
+
+@mcp.tool()
+@_friendly
+async def run_plan(steps: list[dict], start_at: int = 0, max_steps: int | None = None,
+                   snapshots: bool = False) -> dict:
+    """Run a plan (same step format as dry_run_plan), at most `max_plan_chunk` steps per call
+    (6 by default), so you can look and verify between chunks. The whole plan is checked first and
+    nothing runs if it has errors. Running stops early if a step fails, a joint ends more than
+    plan_tolerance units from its target (something may be blocking it), or hold_position is called.
+
+    start_at: index of the first step to run. Continue with the returned next_index.
+    snapshots: also save a full-frame picture before and after the chunk and return their file
+        paths, so a verifier agent can compare them without the pictures passing through you.
+    Returns the steps run (with measured positions), next_index, done, and why it stopped, if it did."""
+    def run(arm: Arm) -> dict:
+        if not _plan_lock.acquire(blocking=False):
+            raise ArmError("Another plan chunk is already running. Call hold_position to stop it.")
+        try:
+            snaps: dict = {}
+
+            def snap(tag: str) -> None:
+                if not snapshots:
+                    return
+                try:
+                    cfg = config.load()
+                    data, _ = camera.render_view(_grab_frame(cfg, cfg["camera_index"]), max_width=1280)
+                    snaps[tag] = _save_snapshot(data, f"chunk{start_at}-{tag}")
+                except (RuntimeError, OSError) as exc:       # a camera problem must not abort the chunk
+                    snaps[f"{tag}_error"] = str(exc)
+
+            snap("before")
+            result = plan.run(arm, steps, start_at, max_steps)
+            snap("after")
+            if snaps:
+                result["snapshots"] = snaps
+            return result
+        finally:
+            _plan_lock.release()
+    return await asyncio.to_thread(_with_arm, run)
+
+
+@mcp.tool()
+@_friendly
+async def grasp(close_to: int, servo_id: int = 1, step_units: int = 20, step_ms: int = 200) -> dict:
+    """Close the gripper gently towards `close_to` (0-1000) in small steps and report whether
+    something stopped it. If the gripper stalls it is commanded only slightly past where it stopped
+    instead of crushing. `holding` is true when it stopped clearly short of the position it reaches
+    on nothing (gripper_empty_closed, from measure_empty_grip), false when it closed freely, and
+    null when that position has not been measured. Always confirm with `look`."""
+    return await asyncio.to_thread(_with_arm, lambda a: a.grasp(close_to, servo_id, step_units, step_ms))
+
+
+@mcp.tool()
+@_friendly
+async def measure_empty_grip(close_to: int, confirmed_empty: bool = False) -> dict:
+    """Close the gripper on NOTHING and remember where it stops, so `grasp` can tell a held object
+    from air. Ask the user to confirm nothing is between the fingers (and that nothing is being
+    held), then call with confirmed_empty=true; it refuses otherwise, because measuring on an object
+    would make every later grasp misjudge. Choose close_to a little beyond where the fingers touch
+    each other, so the gripper stalls rather than reaching the target."""
+    if not confirmed_empty:
+        raise ArmError("Not run. Ask the user to confirm the gripper is empty and nothing is between the "
+                       "fingers, then call again with confirmed_empty=true.")
+
+    def run(arm: Arm) -> dict:
+        res = arm.grasp(close_to)
+        if res["stalled"]:
+            cfg = config.load()
+            cfg["gripper_empty_closed"] = res["stopped_at"]
+            config.save(cfg)
+            res["saved_gripper_empty_closed"] = res["stopped_at"]
+        else:
+            res["notes"].append("the gripper reached close_to without stopping, so nothing was saved; "
+                                "try a larger close_to so the fingers close fully")
+        return res
+    return await asyncio.to_thread(_with_arm, run)
 
 
 def run(http: bool = False, host: str = "127.0.0.1", port: int = 8765) -> None:

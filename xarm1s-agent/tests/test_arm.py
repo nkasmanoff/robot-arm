@@ -6,6 +6,7 @@ import io
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 from mcp.server.mcpserver.exceptions import ToolError
@@ -345,7 +346,8 @@ class ServerTests(unittest.TestCase):
     def test_tools_are_registered(self):
         names = {t.name for t in asyncio.run(self.server.mcp.list_tools())}
         self.assertEqual(names, {"arm_status", "move_servos", "move_servo", "nudge_servo", "hold_position",
-                                 "save_pose", "list_poses", "go_to_pose", "look"})
+                                 "save_pose", "list_poses", "go_to_pose", "look", "recent_actions",
+                                 "dry_run_plan", "run_plan", "grasp", "measure_empty_grip"})
 
     def test_status_tool(self):
         out = asyncio.run(self.server.arm_status())
@@ -377,11 +379,16 @@ class ServerTests(unittest.TestCase):
 
     def test_look_returns_image(self):
         calls = []
-        self.server.camera.capture_jpeg = (lambda idx, width, backend: calls.append((idx, width, backend))
-                                          or b"\xff\xd8fake")
-        img = asyncio.run(self.server.look())
-        self.assertEqual(calls, [(0, 1024, "auto")])
-        self.assertEqual(img.data, b"\xff\xd8fake")
+
+        def fake_grab(index, backend="auto"):
+            calls.append((index, backend))
+            return np.full((480, 640, 3), 90, np.uint8)
+
+        with mock.patch.object(self.server.camera, "grab_frame", fake_grab):
+            img, text = asyncio.run(self.server.look())
+        self.assertEqual(calls, [(0, "auto")])
+        self.assertTrue(img.data.startswith(b"\xff\xd8"))
+        self.assertIn("crop=[0.0, 0.0, 1.0, 1.0]", text)
 
     def test_usb_failure_drops_connection_for_reconnect(self):
         self.ctrl.handle = lambda p: None
