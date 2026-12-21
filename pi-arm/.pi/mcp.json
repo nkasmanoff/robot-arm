@@ -1,0 +1,19 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "xarm1s": {
+      "command": "./serve.sh",
+      "args": [],
+      "env": {
+        "XARM_MODE": "${XARM_MODE}",
+        "XARM_SIM_PEN": "${XARM_SIM_PEN}",
+        "XARM_SIM_LOG": "${XARM_SIM_LOG}",
+        "XARM_AGENT_HOME": "${XARM_AGENT_HOME}",
+        "XARM_SIM_CAMERAS": "${XARM_SIM_CAMERAS}"
+      },
+      "exposure": "direct",
+      "toolExposure": { "measure_empty_grip": "hidden" },
+      "description": "Moves the xArm 1S desk arm and takes camera pictures"
+    }
+  }
+}
