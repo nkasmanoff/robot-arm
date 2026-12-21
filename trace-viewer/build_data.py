@@ -26,12 +26,11 @@ CLAUDE_PROJECTS_DIR = Path.home() / ".claude" / "projects" / CLAUDE_PROJECT_SLUG
 ARM_CONSOLE_RUNS = sorted(glob.glob(str(ROOT / "arm-console/data/runs/*.json")))
 
 
-def find_claude_trace():
-    """Find the largest Claude Code session trace in the current repo's project directory."""
+def find_claude_traces():
+    """Return all Claude Code session JSONL files in the current repo's project directory, oldest first."""
     if not CLAUDE_PROJECTS_DIR.exists():
-        return None
-    candidates = sorted(CLAUDE_PROJECTS_DIR.glob("*.jsonl"), key=lambda p: p.stat().st_size, reverse=True)
-    return candidates[0] if candidates else None
+        return []
+    return sorted(CLAUDE_PROJECTS_DIR.glob("*.jsonl"), key=lambda p: p.stat().st_mtime)
 
 SERVO_NAMES = {
     1: "gripper",
@@ -82,6 +81,19 @@ def extract_servos_from_text(text):
                             pass
                     if len(res) >= 4:
                         return res
+            if "results" in obj and isinstance(obj["results"], list):
+                for item in reversed(obj["results"]):
+                    if isinstance(item, dict) and isinstance(item.get("positions_after"), dict):
+                        res = {}
+                        for k, v in item["positions_after"].items():
+                            try:
+                                ik = int(k)
+                                if ik in SERVO_NAMES and isinstance(v, (int, float)):
+                                    res[ik] = int(round(v))
+                            except Exception:
+                                pass
+                        if len(res) >= 4:
+                            return res
     except Exception:
         pass
 
@@ -127,19 +139,76 @@ def classify_step(tool_name, desc, cmd, has_img, is_error, servos):
         return "error"
     if has_img or tool_name in ("look", "camera_look", "mcp__xarm1s__look", "Read"):
         return "vision"
+    if tool_name in ("Agent", "SendMessage", "mcp__xarm1s__dry_run_plan"):
+        return "analysis"
     low = f"{tool_name or ''} {desc or ''} {cmd or ''}".lower()
-    if tool_name in ("move_servos", "move", "grasp", "open_gripper", "close_gripper", "mcp__xarm1s__move_servos"):
+    if tool_name in (
+        "move_servos", "move", "grasp", "open_gripper", "close_gripper",
+        "mcp__xarm1s__move_servos", "mcp__xarm1s__move_servo",
+        "mcp__xarm1s__nudge_servo", "mcp__xarm1s__run_plan", "mcp__xarm1s__grasp",
+        "mcp__xarm1s__go_to_pose",
+    ):
         return "move"
     if any(w in low for w in ("arm.move", "move_servos", "lower", "sweep", "lift", "nudge", "turn", "grip", "align", "hover", "pull", "raise", "swing")):
         return "move"
     if any(w in low for w in ("fit ", "model", "geometry", "zoom", "crop", "sheet")):
         return "analysis"
-    if tool_name in ("arm_status", "mcp__xarm1s__arm_status") or "status" in low or "read positions" in low:
+    if tool_name in ("arm_status", "mcp__xarm1s__arm_status", "mcp__xarm1s__recent_actions", "mcp__xarm1s__list_poses") or "status" in low or "read positions" in low:
         return "status"
     return "action"
 
 
-def parse_claude_code_segment(lines, start_idx, end_idx, traj_id, title, subtitle, outcome, summary_note):
+def format_claude_tool_title(tname, tinp):
+    if tname == "Bash":
+        return (tinp.get("description", "") or "Run command"), tinp.get("command", "")
+    if tname == "Read":
+        fp = tinp.get("file_path", "")
+        return f"Inspect {os.path.basename(fp)}", fp
+    if tname == "Agent":
+        st = tinp.get("subagent_type", "subagent")
+        desc = tinp.get("description", "")
+        return f"Spawn {st}: {desc}" if desc else f"Spawn {st}", json.dumps(tinp, indent=2)
+    if tname == "mcp__xarm1s__run_plan":
+        plan_steps = tinp.get("steps") or []
+        start_at = tinp.get("start_at", 0)
+        max_steps = tinp.get("max_steps") or len(plan_steps)
+        chunk = plan_steps[start_at:start_at + max_steps]
+        if len(chunk) == 1 and isinstance(chunk[0], dict):
+            s0 = chunk[0]
+            sid = s0.get("id", f"#{start_at}")
+            act = s0.get("action", "step")
+            if act == "move" and isinstance(s0.get("targets"), dict):
+                tstr = ", ".join(f"{k}→{v}" for k, v in s0["targets"].items())
+                return f"Plan {sid} (move): {tstr}", json.dumps(tinp, indent=2)
+            if act == "nudge":
+                return f"Plan {sid} (nudge): s{s0.get('servo_id')} {s0.get('delta'):+d}", json.dumps(tinp, indent=2)
+            return f"Plan {sid} ({act})", json.dumps(tinp, indent=2)
+        return f"Run plan ({len(chunk)} steps from #{start_at})", json.dumps(tinp, indent=2)
+    if tname == "mcp__xarm1s__look":
+        parts = []
+        if tinp.get("camera_index") is not None:
+            parts.append(f"cam {tinp['camera_index']}")
+        if tinp.get("crop"):
+            parts.append(f"crop")
+        if tinp.get("zoom"):
+            parts.append(f"{tinp['zoom']}x")
+        if tinp.get("grid"):
+            parts.append("grid")
+        if tinp.get("save_as"):
+            parts.append(tinp["save_as"])
+        suffix = f" ({', '.join(parts)})" if parts else ""
+        return f"Camera look{suffix}", json.dumps(tinp, indent=2)
+    if tname == "mcp__xarm1s__nudge_servo":
+        sid = tinp.get("servo_id")
+        delta = tinp.get("delta")
+        return f"Nudge servo {sid} ({delta:+d})" if isinstance(delta, (int, float)) else "Nudge servo", json.dumps(tinp, indent=2)
+    if tname and tname.startswith("mcp__xarm1s__"):
+        short = tname.replace("mcp__xarm1s__", "")
+        return short.replace("_", " ").capitalize(), json.dumps(tinp, indent=2)
+    return (tname or "tool"), json.dumps(tinp, indent=2)
+
+
+def parse_claude_code_segment(lines, start_idx, end_idx, traj_id, title, subtitle, outcome, summary_note, source="Claude Code CLI"):
     """Parse a slice of Claude Code JSONL lines into a clean list of trajectory steps."""
     # First map tool_use_id -> tool_result
     results_by_id = {}
@@ -189,42 +258,54 @@ def parse_claude_code_segment(lines, start_idx, end_idx, traj_id, title, subtitl
         content = obj.get("message", {}).get("content")
 
         if t == "user":
-            if isinstance(content, str) and not content.startswith("<"):
-                user_prompts.append(content.strip())
-                steps.append({
-                    "kind": "user",
-                    "category": "user",
-                    "at": ts,
-                    "title": "User Prompt",
-                    "text": content.strip(),
-                    "thinking": "",
-                    "tool": None,
-                    "toolInput": None,
-                    "toolOutput": "",
-                    "images": [],
-                    "servos": None,
-                    "isError": False,
-                })
+            texts = []
+            if isinstance(content, str):
+                texts.append(content.strip())
             elif isinstance(content, list):
                 for c in content:
                     if c.get("type") == "text":
-                        txt = c.get("text", "").strip()
-                        if txt and not txt.startswith("<"):
-                            user_prompts.append(txt)
-                            steps.append({
-                                "kind": "user",
-                                "category": "user",
-                                "at": ts,
-                                "title": "User Prompt",
-                                "text": txt,
-                                "thinking": "",
-                                "tool": None,
-                                "toolInput": None,
-                                "toolOutput": "",
-                                "images": [],
-                                "servos": None,
-                                "isError": False,
-                            })
+                        texts.append(c.get("text", "").strip())
+            for txt in texts:
+                if not txt or txt.startswith("<"):
+                    continue
+                if "<agent-message" in txt:
+                    m_from = re.search(r'from="([^"]+)"', txt)
+                    aid = m_from.group(1)[:8] if m_from else "subagent"
+                    clean = re.sub(r"^Another Claude session sent a message:\s*", "", txt)
+                    clean = re.sub(r"</?agent-message[^>]*>", "", clean).strip()
+                    steps.append({
+                        "kind": "step",
+                        "category": "analysis",
+                        "at": ts,
+                        "title": f"Subagent report ({aid})",
+                        "text": clean[:4000],
+                        "thinking": "",
+                        "tool": "subagent_report",
+                        "toolInput": None,
+                        "toolOutput": "",
+                        "images": [],
+                        "servos": None,
+                        "isError": False,
+                    })
+                else:
+                    # Clean /arm-task skill header if present
+                    m_goal = re.search(r"Goal from the user:\s*(.+)", txt)
+                    display_txt = f"/arm-task {m_goal.group(1).strip()}" if m_goal else txt
+                    user_prompts.append(display_txt)
+                    steps.append({
+                        "kind": "user",
+                        "category": "user",
+                        "at": ts,
+                        "title": "User Prompt",
+                        "text": display_txt,
+                        "thinking": "",
+                        "tool": None,
+                        "toolInput": None,
+                        "toolOutput": "",
+                        "images": [],
+                        "servos": None,
+                        "isError": False,
+                    })
 
         elif t == "assistant" and isinstance(content, list):
             for c in content:
@@ -243,18 +324,7 @@ def parse_claude_code_segment(lines, start_idx, end_idx, traj_id, title, subtitl
                     tinp = c.get("input", {})
                     res = results_by_id.get(tid, {"text": "", "images": [], "isError": False, "at": ts})
 
-                    desc = ""
-                    cmd_str = ""
-                    if tname == "Bash":
-                        desc = tinp.get("description", "") or "Run command"
-                        cmd_str = tinp.get("command", "")
-                    elif tname == "Read":
-                        fp = tinp.get("file_path", "")
-                        desc = f"Inspect {os.path.basename(fp)}"
-                        cmd_str = fp
-                    else:
-                        desc = tname
-                        cmd_str = json.dumps(tinp, indent=2)
+                    desc, cmd_str = format_claude_tool_title(tname, tinp)
 
                     servos = extract_servos_from_text(res["text"])
                     cat = classify_step(tname, desc, cmd_str, bool(res["images"]), res["isError"], servos)
@@ -301,7 +371,7 @@ def parse_claude_code_segment(lines, start_idx, end_idx, traj_id, title, subtitl
 
     return {
         "id": traj_id,
-        "source": "Claude Code CLI",
+        "source": source,
         "model": "Opus 5.5",
         "title": title,
         "subtitle": subtitle,
@@ -479,13 +549,104 @@ def parse_arm_console_run(path, idx_num):
     }
 
 
+def parse_arm_task_session(path, idx_num):
+    """Auto-parse a Claude Code session that uses /arm-task or mcp__xarm1s__ movement tools."""
+    with open(path) as f:
+        lines = [json.loads(l) for l in f]
+
+    # Detect whether this session actually moved the arm via mcp__xarm1s__
+    arm_tools = 0
+    goal = None
+    first_arm_idx = None
+    last_arm_idx = None
+
+    for i, obj in enumerate(lines):
+        t = obj.get("type")
+        content = obj.get("message", {}).get("content")
+        if t == "user":
+            txt = ""
+            if isinstance(content, str):
+                txt = content
+            elif isinstance(content, list):
+                txt = "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
+            if goal is None:
+                m = re.search(r"Goal from the user:\s*(.+)", txt)
+                if m:
+                    goal = m.group(1).strip()
+                    if first_arm_idx is None:
+                        first_arm_idx = i
+        elif t == "assistant" and isinstance(content, list):
+            for c in content:
+                if c.get("type") == "tool_use":
+                    name = c.get("name", "")
+                    if name.startswith("mcp__xarm1s__") and name != "mcp__xarm1s__look":
+                        arm_tools += 1
+                        if first_arm_idx is None:
+                            first_arm_idx = max(0, i - 5)
+                        last_arm_idx = i
+
+    if arm_tools < 2:
+        return None
+
+    # Extend end_idx past the final assistant summary following the last arm tool call
+    end_idx = len(lines)
+    if last_arm_idx is not None:
+        for j in range(last_arm_idx + 1, len(lines)):
+            obj = lines[j]
+            if obj.get("type") == "user":
+                content = obj.get("message", {}).get("content")
+                if isinstance(content, str) and not content.startswith("<") and "<agent-message" not in content:
+                    end_idx = j
+                    break
+                if isinstance(content, list):
+                    for c in content:
+                        if c.get("type") == "text":
+                            tx = c.get("text", "")
+                            if tx and not tx.startswith("<") and "<agent-message" not in tx:
+                                end_idx = j
+                                break
+                    if end_idx != len(lines):
+                        break
+
+    title_goal = goal or "Arm Task Run"
+    # Extract final assistant summary text for summaryNote / outcome
+    final_summary = ""
+    for j in range(end_idx - 1, first_arm_idx or 0, -1):
+        obj = lines[j]
+        if obj.get("type") == "assistant":
+            content = obj.get("message", {}).get("content")
+            if isinstance(content, list):
+                txts = [c.get("text", "").strip() for c in content if c.get("type") == "text" and c.get("text", "").strip()]
+                if txts:
+                    final_summary = "\n".join(txts)
+                    break
+
+    outcome = "succeeded"
+    low_sum = final_summary.lower()
+    if any(w in low_sum for w in ("couldn't", "failed", "could not", "aborted", "stopped")):
+        outcome = "partial / failed"
+
+    return parse_claude_code_segment(
+        lines,
+        first_arm_idx or 0,
+        end_idx,
+        traj_id=f"sp-{idx_num}-{path.stem[:8]}",
+        title=f"{idx_num}. {title_goal}",
+        subtitle="Subagent planner (/arm-task) · scene-analyst → planners → critic → chunked run_plan",
+        outcome=outcome,
+        summary_note=final_summary[:320] if final_summary else "Subagent-planned arm task run.",
+        source="Claude Code (Subagent Planner)",
+    )
+
+
 def main():
     trajectories = []
+    claude_traces = find_claude_traces()
 
-    # 1. Parse Claude Code CLI session
-    claude_trace = find_claude_trace()
-    if claude_trace and claude_trace.exists():
-        with open(claude_trace) as f:
+    # 1. Parse original manual CLI session (if present)
+    orig_trace = next((p for p in claude_traces if p.stem.startswith("6da652a4")), None)
+    if orig_trace and orig_trace.exists():
+        with open(orig_trace) as f:
             lines = [json.loads(l) for l in f]
 
         trajectories.append(
@@ -524,9 +685,17 @@ def main():
     for i, rp in enumerate(ARM_CONSOLE_RUNS, 1):
         ac_runs.append(parse_arm_console_run(rp, i))
     ac_runs.sort(key=lambda r: r.get("createdAt") or "")
-    for i, r in enumerate(ac_runs, 4):
-        r["title"] = f"{i}. {r['title']}"
+    for r in ac_runs:
+        r["title"] = f"{len(trajectories) + 1}. {r['title']}"
         trajectories.append(r)
+
+    # 3. Auto-discover any newer Claude Code /arm-task / subagent-planning sessions
+    for p in claude_traces:
+        if orig_trace and p == orig_trace:
+            continue
+        parsed = parse_arm_task_session(p, len(trajectories) + 1)
+        if parsed:
+            trajectories.append(parsed)
 
     # Attach summary stats to each trajectory
     for tr in trajectories:
