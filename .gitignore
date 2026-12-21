@@ -15,3 +15,10 @@ __pycache__/
 # Local data
 recordings/
 *.zip
+trace-viewer/data.js
+trace-viewer/images/
+
+# Secrets
+.env
+.env.*
+!.env.example

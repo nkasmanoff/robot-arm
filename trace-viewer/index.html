@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>xArm 1S Trajectory Visualizer</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel-2: #171e2c;
+    --border: #242e42;
+    --text: #e6ecf5;
+    --muted: #8b9bb4;
+    --accent: #60a5fa;
+    --purple: #a78bfa;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --teal: #2dd4bf;
+    --pink: #f472b6;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 310px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .brand {
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand h1 {
+    margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.2px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .brand p {
+    margin: 4px 0 0; font-size: 12px; color: var(--muted);
+  }
+  .traj-list {
+    overflow-y: auto; padding: 10px; flex: 1;
+  }
+  .group-label {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.8px; color: var(--muted);
+    padding: 10px 8px 6px;
+  }
+  .traj-card {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 6px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .traj-card:hover { background: var(--panel-2); border-color: var(--border); }
+  .traj-card.active {
+    background: rgba(96, 165, 250, 0.11);
+    border-color: rgba(96, 165, 250, 0.5);
+  }
+  .traj-card-title {
+    font-weight: 600; font-size: 13px; color: var(--text);
+    margin-bottom: 4px;
+  }
+  .traj-card-meta {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    font-size: 11px; color: var(--muted);
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 7px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .pill-ok { background: rgba(52,211,153,0.14); color: var(--green); border-color: rgba(52,211,153,0.3); }
+  .pill-warn { background: rgba(251,191,36,0.14); color: var(--amber); border-color: rgba(251,191,36,0.3); }
+  .pill-stop { background: rgba(139,155,180,0.14); color: var(--muted); border-color: rgba(139,155,180,0.3); }
+  .pill-err { background: rgba(248,113,113,0.15); color: var(--red); border-color: rgba(248,113,113,0.35); }
+
+  /* Main area */
+  .main {
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Top header + controls */
+  .topbar {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 18px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .topbar-row {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+  }
+  .run-title { font-size: 16px; font-weight: 700; margin: 0; }
+  .run-summary { font-size: 12.5px; color: var(--muted); margin: 3px 0 0; max-width: 820px; }
+  .stats-row {
+    display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+  }
+  .stat-chip {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 4px 10px; font-size: 11.5px; color: var(--muted);
+  }
+  .stat-chip b { color: var(--text); font-weight: 600; }
+
+  .controls-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .btn {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 5px 10px; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: 0.12s;
+  }
+  .btn:hover { border-color: var(--accent); color: #fff; }
+  .btn.active { background: rgba(96,165,250,0.2); border-color: var(--accent); color: #fff; }
+  .btn-primary {
+    background: rgba(96,165,250,0.18); border-color: rgba(96,165,250,0.5); color: #dbeafe;
+  }
+  .divider { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+  .step-counter {
+    font-family: var(--mono); font-size: 12px; color: var(--text);
+    min-width: 115px; text-align: center;
+  }
+  .filter-group { display: flex; gap: 4px; margin-left: auto; }
+
+  /* Timeline strip */
+  .timeline-strip {
+    display: flex; gap: 3px; align-items: center;
+    padding: 4px 0 2px; overflow-x: auto;
+  }
+  .t-dot {
+    height: 14px; min-width: 8px; flex: 1; max-width: 26px;
+    border-radius: 3px; cursor: pointer; opacity: 0.55;
+    transition: transform 0.1s, opacity 0.1s, outline 0.1s;
+    position: relative;
+  }
+  .t-dot:hover { opacity: 0.95; transform: scaleY(1.25); }
+  .t-dot.active { opacity: 1; transform: scaleY(1.35); outline: 2px solid #fff; z-index: 2; }
+  .t-dot.dim { opacity: 0.15; }
+  .cat-vision { background: var(--accent); }
+  .cat-move { background: var(--purple); }
+  .cat-analysis { background: var(--teal); }
+  .cat-status { background: #64748b; }
+  .cat-action { background: #475569; }
+  .cat-error { background: var(--red); }
+  .cat-user { background: var(--amber); }
+  .cat-result { background: var(--green); }
+
+  .legend {
+    display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+  /* Workspace grid */
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(380px, 1.05fr) minmax(380px, 1fr);
+    gap: 14px;
+    padding: 14px 18px;
+    overflow: hidden;
+    flex: 1;
+  }
+  .col {
+    display: flex; flex-direction: column; gap: 12px;
+    overflow-y: auto; padding-right: 4px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .card-hd {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 600; color: var(--muted);
+    background: rgba(255,255,255,0.015);
+  }
+  .card-hd .title { color: var(--text); display: flex; align-items: center; gap: 8px; }
+  .card-bd { padding: 12px 14px; }
+
+  /* Camera panel */
+  .cam-stage {
+    background: #05070b;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 260px; max-height: 390px;
+    position: relative; cursor: zoom-in;
+  }
+  .cam-stage img {
+    max-width: 100%; max-height: 385px; object-fit: contain; display: block;
+  }
+  .cam-placeholder {
+    color: var(--muted); font-size: 12.5px; padding: 40px; text-align: center;
+  }
+  .cam-badge {
+    position: absolute; top: 10px; left: 10px;
+    background: rgba(11,14,20,0.82); backdrop-filter: blur(4px);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 8px; font-size: 11px; color: var(--text);
+  }
+  .filmstrip {
+    display: flex; gap: 6px; overflow-x: auto; padding: 8px 10px;
+    border-top: 1px solid var(--border); background: #0d111a;
+  }
+  .thumb {
+    width: 68px; height: 48px; flex-shrink: 0;
+    border-radius: 5px; overflow: hidden;
+    border: 2px solid transparent; cursor: pointer;
+    position: relative; opacity: 0.65; transition: 0.12s;
+  }
+  .thumb:hover { opacity: 0.95; }
+  .thumb.active { opacity: 1; border-color: var(--accent); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb span {
+    position: absolute; bottom: 2px; right: 3px;
+    background: rgba(0,0,0,0.75); color: #fff;
+    font-size: 9px; font-family: var(--mono); padding: 0 3px; border-radius: 2px;
+  }
+
+  /* Kinematics & servos */
+  .kin-grid {
+    display: grid; grid-template-columns: 155px 1fr; gap: 12px; align-items: center;
+  }
+  .arm-svg-box {
+    background: #0a0e16; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px; text-align: center;
+  }
+  .arm-svg-box small { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .servo-rows { display: flex; flex-direction: column; gap: 6px; }
+  .servo-row {
+    display: grid; grid-template-columns: 82px 1fr 42px 38px;
+    gap: 8px; align-items: center; font-size: 11.5px;
+  }
+  .servo-name { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .servo-track {
+    height: 7px; background: #1e293b; border-radius: 999px; overflow: hidden; position: relative;
+  }
+  .servo-fill { height: 100%; border-radius: 999px; transition: width 0.2s; }
+  .servo-val { font-family: var(--mono); text-align: right; color: var(--text); font-size: 11px; }
+  .servo-delta { font-family: var(--mono); text-align: right; font-size: 10.5px; }
+  .d-pos { color: var(--green); }
+  .d-neg { color: var(--pink); }
+  .d-zero { color: #475569; }
+
+  .chart-wrap {
+    margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+  }
+  .chart-wrap svg { width: 100%; height: 110px; display: block; cursor: crosshair; }
+
+  /* Agent Mind / Step Detail */
+  .step-cat-badge {
+    font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+    padding: 2px 7px; border-radius: 5px; color: #0b0e14;
+  }
+  .section-label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+    color: var(--muted); margin: 0 0 6px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .thinking-box {
+    background: rgba(167, 139, 250, 0.08);
+    border: 1px solid rgba(167, 139, 250, 0.28);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    color: #ddd6fe;
+    white-space: pre-wrap;
+    max-height: 260px;
+    overflow-y: auto;
+    margin-bottom: 12px;
+  }
+  .text-box {
+    background: rgba(96, 165, 250, 0.07);
+    border: 1px solid rgba(96, 165, 250, 0.22);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--text);
+    white-space: pre-wrap;
+    margin-bottom: 12px;
+  }
+  .user-box {
+    background: rgba(251, 191, 36, 0.1);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-size: 13.5px;
+    color: #fef3c7;
+    white-space: pre-wrap;
+  }
+  pre.code-box {
+    background: #080b10;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 11px;
+    margin: 0 0 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 210px;
+    overflow-y: auto;
+  }
+  pre.code-box.err {
+    border-color: rgba(248,113,113,0.45);
+    color: #fecaca;
+    background: rgba(248,113,113,0.06);
+  }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.88);
+    display: none; align-items: center; justify-content: center;
+    z-index: 100; cursor: zoom-out; padding: 24px;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 8px; box-shadow: 0 20px 60px rgba(0,0,0,0.7); }
+
+  @media (max-width: 1024px) {
+    .app { grid-template-columns: 1fr; height: auto; overflow: auto; }
+    .sidebar { max-height: 240px; border-right: none; border-bottom: 1px solid var(--border); }
+    .workspace { grid-template-columns: 1fr; overflow: visible; }
+    .main { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>🤖 xArm 1S Trace Explorer</h1>
+      <p>Claude Code &amp; Arm Console trajectories</p>
+    </div>
+    <div class="traj-list" id="trajList"></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-row">
+        <div>
+          <h2 class="run-title" id="runTitle">—</h2>
+          <p class="run-summary" id="runSummary"></p>
+        </div>
+        <div class="stats-row" id="statsRow"></div>
+      </div>
+
+      <div class="controls-bar">
+        <button class="btn" id="btnPrev" title="Previous step (←)">← Prev</button>
+        <button class="btn btn-primary" id="btnPlay" title="Play/Pause (Space)">▶ Play</button>
+        <button class="btn" id="btnNext" title="Next step (→)">Next →</button>
+        <span class="step-counter" id="stepCounter">0 / 0</span>
+        <span class="stat-chip" id="elapsedChip">+00:00</span>
+        <div class="divider"></div>
+        <button class="btn active" id="btnToggleThink" title="Toggle internal reasoning (T)">🧠 Thinking: ON</button>
+        <div class="filter-group">
+          <button class="btn active" data-filter="all">All</button>
+          <button class="btn" data-filter="vision">📷 Photos</button>
+          <button class="btn" data-filter="move">🦾 Moves</button>
+          <button class="btn" data-filter="error">⚠ Errors</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="timeline-strip" id="timelineStrip"></div>
+        <div class="legend">
+          <span><i class="cat-user"></i>User</span>
+          <span><i class="cat-vision"></i>Camera / Photo</span>
+          <span><i class="cat-move"></i>Arm Move</span>
+          <span><i class="cat-analysis"></i>Geometry / Zoom</span>
+          <span><i class="cat-status"></i>Read Status</span>
+          <span><i class="cat-error"></i>Error / Retry</span>
+          <span><i class="cat-result"></i>Final Outcome</span>
+          <span style="margin-left:auto;">Keys: <b>← / →</b> step · <b>Space</b> play · <b>T</b> thinking</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="workspace">
+      <!-- Left Column: Camera + Kinematics -->
+      <div class="col">
+        <div class="card">
+          <div class="card-hd">
+            <span class="title">📷 Camera View</span>
+            <span id="camMeta"></span>
+          </div>
+          <div class="cam-stage" id="camStage" title="Click to zoom">
+            <div class="cam-placeholder">No camera image yet at this step</div>
+          </div>
+          <div class="filmstrip" id="filmstrip"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <span class="title">🦾 6-DOF Servo State &amp; Pose Estimate</span>
+            <span id="servoMeta">0–1000 units</span>
+          </div>
+          <div class="card-bd">
+            <div class="kin-grid">
+              <div class="arm-svg-box">
+                <svg id="armSvg" viewBox="0 0 150 130" width="140" height="122"></svg>
+                <small>Side profile (approx)</small>
+              </div>
+              <div class="servo-rows" id="servoRows"></div>
+            </div>
+            <div class="chart-wrap">
+              <div class="section-label">
+                <span>Joint Trajectory Over Run (click to jump)</span>
+                <span style="font-weight:400; text-transform:none;">1:grip · 3:wrist · 4:elbow · 5:shldr · 6:base</span>
+              </div>
+              <svg id="jointChart" viewBox="0 0 500 110" preserveAspectRatio="none"></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Agent Mind & Execution -->
+      <div class="col">
+        <div class="card" style="flex:1;">
+          <div class="card-hd">
+            <span class="title" id="stepHeaderTitle">Step Details</span>
+            <span id="stepHeaderMeta"></span>
+          </div>
+          <div class="card-bd" id="stepDetailBody"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+  <img id="lightboxImg" src="" alt="Zoomed camera frame" />
+</div>
+
+<script src="data.js"></script>
+<script>
+const TRAJS = window.TRAJECTORIES || [];
+
+const SERVO_META = [
+  { id: 1, name: "1:gripper", color: "#fbbf24" },
+  { id: 2, name: "2:w_roll",  color: "#94a3b8" },
+  { id: 3, name: "3:w_pitch", color: "#2dd4bf" },
+  { id: 4, name: "4:elbow",   color: "#60a5fa" },
+  { id: 5, name: "5:shldr",   color: "#a78bfa" },
+  { id: 6, name: "6:base",    color: "#f472b6" },
+];
+
+const CAT_LABELS = {
+  user: "User",
+  vision: "Camera",
+  move: "Arm Move",
+  analysis: "Analysis",
+  status: "Status",
+  action: "Action",
+  error: "Error",
+  result: "Result",
+};
+
+let state = {
+  trajIdx: 0,
+  stepIdx: 0,
+  filter: "all",
+  showThinking: true,
+  playing: false,
+  timer: null,
+};
+
+function fmtDur(sec) {
+  if (!sec || sec < 0) return "0s";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return m > 0 ? `${m}m ${String(s).padStart(2, "0")}s` : `${s}s`;
+}
+
+function fmtElapsed(t0, t1) {
+  if (!t0 || !t1) return "+00:00";
+  const diff = Math.max(0, Math.round((new Date(t1) - new Date(t0)) / 1000));
+  const m = Math.floor(diff / 60);
+  const s = diff % 60;
+  return `+${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function outcomePill(outcome) {
+  const o = (outcome || "").toLowerCase();
+  if (o === "succeeded") return `<span class="pill pill-ok">✓ ${outcome}</span>`;
+  if (o.includes("stop")) return `<span class="pill pill-stop">■ ${outcome}</span>`;
+  return `<span class="pill pill-warn">◐ ${outcome}</span>`;
+}
+
+function escHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function getActiveTraj() {
+  return TRAJS[state.trajIdx];
+}
+
+function stepMatchesFilter(step) {
+  if (state.filter === "all") return true;
+  if (state.filter === "vision") return step.images && step.images.length > 0;
+  if (state.filter === "move") return step.category === "move";
+  if (state.filter === "error") return step.isError;
+  return true;
+}
+
+function renderSidebar() {
+  const el = document.getElementById("trajList");
+  const groups = {};
+  TRAJS.forEach((tr, idx) => {
+    (groups[tr.source] ||= []).push({ tr, idx });
+  });
+
+  let html = "";
+  for (const [source, items] of Object.entries(groups)) {
+    html += `<div class="group-label">${escHtml(source)}</div>`;
+    for (const { tr, idx } of items) {
+      const active = idx === state.trajIdx ? "active" : "";
+      const cost = tr.costUsd != null ? ` · $${tr.costUsd.toFixed(2)}` : "";
+      html += `
+        <div class="traj-card ${active}" onclick="selectTraj(${idx})">
+          <div class="traj-card-title">${escHtml(tr.title)}</div>
+          <div class="traj-card-meta">
+            ${outcomePill(tr.outcome)}
+            <span>${fmtDur(tr.durationSec)}</span>
+            <span>📷 ${tr.stats.images}</span>
+            <span>🦾 ${tr.stats.moves}${cost}</span>
+          </div>
+        </div>
+      `;
+    }
+  }
+  el.innerHTML = html;
+}
+
+function renderHeader() {
+  const tr = getActiveTraj();
+  document.getElementById("runTitle").textContent = tr.title;
+  document.getElementById("runSummary").textContent = tr.summaryNote || tr.subtitle;
+
+  const chips = [
+    `<span class="stat-chip">${outcomePill(tr.outcome)}</span>`,
+    `<span class="stat-chip">Duration <b>${fmtDur(tr.durationSec)}</b></span>`,
+    `<span class="stat-chip">Steps <b>${tr.stats.steps}</b></span>`,
+    `<span class="stat-chip">Photos <b>${tr.stats.images}</b></span>`,
+    `<span class="stat-chip">Moves <b>${tr.stats.moves}</b></span>`,
+  ];
+  if (tr.stats.errors > 0) {
+    chips.push(`<span class="stat-chip">Errors <b style="color:var(--red)">${tr.stats.errors}</b></span>`);
+  }
+  if (tr.costUsd != null) {
+    chips.push(`<span class="stat-chip">Cost <b>$${tr.costUsd.toFixed(2)}</b></span>`);
+  }
+  document.getElementById("statsRow").innerHTML = chips.join("");
+}
+
+function renderTimeline() {
+  const tr = getActiveTraj();
+  const strip = document.getElementById("timelineStrip");
+  strip.innerHTML = tr.steps.map((s, i) => {
+    const match = stepMatchesFilter(s);
+    const active = i === state.stepIdx ? "active" : "";
+    const dim = match ? "" : "dim";
+    const title = `Step ${i + 1}: ${s.title}${s.images.length ? " [📷]" : ""}`;
+    return `<div class="t-dot cat-${s.category} ${active} ${dim}" title="${escHtml(title)}" onclick="goToStep(${i})"></div>`;
+  }).join("");
+}
+
+function renderFilmstrip() {
+  const tr = getActiveTraj();
+  const strip = document.getElementById("filmstrip");
+  const photoSteps = [];
+  tr.steps.forEach((s, i) => {
+    if (s.images && s.images.length) {
+      photoSteps.push({ stepIdx: i, img: s.images[s.images.length - 1], title: s.title });
+    }
+  });
+  if (!photoSteps.length) {
+    strip.innerHTML = `<div style="font-size:11.5px;color:var(--muted);padding:4px;">No photos in this run</div>`;
+    return;
+  }
+  // Find latest photo <= current stepIdx
+  let activePhotoStep = -1;
+  for (const p of photoSteps) {
+    if (p.stepIdx <= state.stepIdx) activePhotoStep = p.stepIdx;
+  }
+  strip.innerHTML = photoSteps.map(p => `
+    <div class="thumb ${p.stepIdx === activePhotoStep ? "active" : ""}" title="Step ${p.stepIdx + 1}: ${escHtml(p.title)}" onclick="goToStep(${p.stepIdx})">
+      <img src="${p.img}" loading="lazy" />
+      <span>#${p.stepIdx + 1}</span>
+    </div>
+  `).join("");
+  const activeEl = strip.querySelector(".thumb.active");
+  if (activeEl) activeEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+}
+
+function renderCamera() {
+  const tr = getActiveTraj();
+  const stage = document.getElementById("camStage");
+  const meta = document.getElementById("camMeta");
+
+  let foundImg = null;
+  let foundAt = -1;
+  for (let i = state.stepIdx; i >= 0; i--) {
+    const imgs = tr.steps[i].images;
+    if (imgs && imgs.length) {
+      foundImg = imgs[imgs.length - 1];
+      foundAt = i;
+      break;
+    }
+  }
+
+  if (!foundImg) {
+    stage.innerHTML = `<div class="cam-placeholder">No camera photo captured up to Step ${state.stepIdx + 1}</div>`;
+    stage.onclick = null;
+    meta.textContent = "—";
+    return;
+  }
+
+  const isCurrent = foundAt === state.stepIdx;
+  const badgeText = isCurrent
+    ? `Captured at Step #${foundAt + 1}`
+    : `Last photo (from Step #${foundAt + 1})`;
+  meta.textContent = tr.steps[foundAt].title;
+
+  stage.innerHTML = `
+    <img src="${foundImg}" alt="Camera view" />
+    <div class="cam-badge">${badgeText}</div>
+  `;
+  stage.onclick = () => {
+    document.getElementById("lightboxImg").src = foundImg;
+    document.getElementById("lightbox").classList.add("open");
+  };
+}
+
+function getLatestServos(tr, upToIdx) {
+  let curr = null, prev = null, currAt = -1;
+  for (let i = 0; i <= upToIdx; i++) {
+    if (tr.steps[i].servos) {
+      if (curr) prev = curr;
+      curr = tr.steps[i].servos;
+      currAt = i;
+    }
+  }
+  return { curr, prev, currAt };
+}
+
+function drawArmPoseSvg(servos) {
+  const svg = document.getElementById("armSvg");
+  if (!servos) {
+    svg.innerHTML = `<text x="75" y="68" text-anchor="middle" fill="#64748b" font-size="10">No telemetry yet</text>`;
+    return;
+  }
+  // Approximate side-profile angles from xArm 1S servo units (500 = neutral upright)
+  const deg = (val, zero = 500, scale = 0.24) => ((val ?? zero) - zero) * scale * Math.PI / 180;
+  const aShoulder = -Math.PI / 2 + deg(servos[5], 500, -0.24);
+  const aElbow = aShoulder + deg(servos[4], 500, 0.24);
+  const aWrist = aElbow + deg(servos[3], 500, 0.24);
+
+  const bx = 42, by = 112;
+  const L1 = 36, L2 = 34, L3 = 22;
+  const x1 = bx + Math.cos(aShoulder) * L1;
+  const y1 = by + Math.sin(aShoulder) * L1;
+  const x2 = x1 + Math.cos(aElbow) * L2;
+  const y2 = y1 + Math.sin(aElbow) * L2;
+  const x3 = x2 + Math.cos(aWrist) * L3;
+  const y3 = y2 + Math.sin(aWrist) * L3;
+
+  // Gripper jaw openness (150=open, 650=closed)
+  const gVal = servos[1] ?? 450;
+  const gOpen = Math.max(0.08, Math.min(0.65, (700 - gVal) / 700));
+  const jL = 11;
+  const j1x = x3 + Math.cos(aWrist + gOpen) * jL;
+  const j1y = y3 + Math.sin(aWrist + gOpen) * jL;
+  const j2x = x3 + Math.cos(aWrist - gOpen) * jL;
+  const j2y = y3 + Math.sin(aWrist - gOpen) * jL;
+
+  svg.innerHTML = `
+    <line x1="8" y1="118" x2="142" y2="118" stroke="#334155" stroke-width="2" />
+    <rect x="28" y="108" width="28" height="10" rx="2" fill="#475569" />
+    <line x1="${bx}" y1="${by}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="#a78bfa" stroke-width="5" stroke-linecap="round" />
+    <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#60a5fa" stroke-width="4.5" stroke-linecap="round" />
+    <line x1="${x2.toFixed(1)}" y1="${y2.toFixed(1)}" x2="${x3.toFixed(1)}" y2="${y3.toFixed(1)}" stroke="#2dd4bf" stroke-width="3.5" stroke-linecap="round" />
+    <line x1="${x3.toFixed(1)}" y1="${y3.toFixed(1)}" x2="${j1x.toFixed(1)}" y2="${j1y.toFixed(1)}" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="${x3.toFixed(1)}" y1="${y3.toFixed(1)}" x2="${j2x.toFixed(1)}" y2="${j2y.toFixed(1)}" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round" />
+    <circle cx="${bx}" cy="${by}" r="3.5" fill="#f472b6" />
+    <circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="3.5" fill="#e2e8f0" />
+    <circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="3" fill="#e2e8f0" />
+    <circle cx="${x3.toFixed(1)}" cy="${y3.toFixed(1)}" r="2.5" fill="#fbbf24" />
+  `;
+}
+
+function renderServos() {
+  const tr = getActiveTraj();
+  const { curr, prev, currAt } = getLatestServos(tr, state.stepIdx);
+  document.getElementById("servoMeta").textContent = curr
+    ? (currAt === state.stepIdx ? `Updated @ Step #${currAt + 1}` : `Last read @ Step #${currAt + 1}`)
+    : "No telemetry yet";
+
+  drawArmPoseSvg(curr);
+
+  const rows = document.getElementById("servoRows");
+  rows.innerHTML = SERVO_META.map(m => {
+    const val = curr ? curr[m.id] : null;
+    const pval = prev ? prev[m.id] : null;
+    const pct = val != null ? Math.max(0, Math.min(100, (val / 1000) * 100)) : 0;
+    let deltaHtml = `<span class="servo-delta d-zero">—</span>`;
+    if (val != null && pval != null) {
+      const d = val - pval;
+      if (d > 0) deltaHtml = `<span class="servo-delta d-pos">+${d}</span>`;
+      else if (d < 0) deltaHtml = `<span class="servo-delta d-neg">${d}</span>`;
+      else deltaHtml = `<span class="servo-delta d-zero">0</span>`;
+    }
+    return `
+      <div class="servo-row">
+        <span class="servo-name">${m.name}</span>
+        <div class="servo-track"><div class="servo-fill" style="width:${pct}%;background:${m.color}"></div></div>
+        <span class="servo-val">${val != null ? val : "—"}</span>
+        ${deltaHtml}
+      </div>
+    `;
+  }).join("");
+
+  renderJointChart(tr);
+}
+
+function renderJointChart(tr) {
+  const svg = document.getElementById("jointChart");
+  const n = Math.max(1, tr.steps.length - 1);
+  const W = 500, H = 110, padY = 8;
+
+  // Grid lines
+  let html = `
+    <line x1="0" y1="${padY}" x2="${W}" y2="${padY}" stroke="#1e293b" stroke-width="1" />
+    <line x1="0" y1="${H/2}" x2="${W}" y2="${H/2}" stroke="#1e293b" stroke-width="1" stroke-dasharray="3 3" />
+    <line x1="0" y1="${H-padY}" x2="${W}" y2="${H-padY}" stroke="#1e293b" stroke-width="1" />
+  `;
+
+  // Plot joints 1, 3, 4, 5, 6
+  const plotIds = [1, 3, 4, 5, 6];
+  for (const id of plotIds) {
+    const meta = SERVO_META.find(m => m.id === id);
+    const pts = [];
+    tr.steps.forEach((s, i) => {
+      if (s.servos && s.servos[id] != null) {
+        const x = (i / n) * W;
+        const y = (H - padY) - (Math.max(0, Math.min(1000, s.servos[id])) / 1000) * (H - 2 * padY);
+        pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      }
+    });
+    if (pts.length >= 2) {
+      html += `<polyline fill="none" stroke="${meta.color}" stroke-width="1.8" opacity="0.88" points="${pts.join(" ")}" />`;
+    } else if (pts.length === 1) {
+      const [cx, cy] = pts[0].split(",");
+      html += `<circle cx="${cx}" cy="${cy}" r="3" fill="${meta.color}" />`;
+    }
+  }
+
+  // Playhead line
+  const px = (state.stepIdx / n) * W;
+  html += `<line x1="${px.toFixed(1)}" y1="0" x2="${px.toFixed(1)}" y2="${H}" stroke="#ffffff" stroke-width="1.5" opacity="0.85" />`;
+
+  svg.innerHTML = html;
+  svg.onclick = (ev) => {
+    const rect = svg.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    goToStep(Math.round(frac * (tr.steps.length - 1)));
+  };
+}
+
+function renderStepDetail() {
+  const tr = getActiveTraj();
+  const s = tr.steps[state.stepIdx];
+  const elapsed = fmtElapsed(tr.createdAt, s.at);
+
+  document.getElementById("stepCounter").textContent = `Step ${state.stepIdx + 1} / ${tr.steps.length}`;
+  document.getElementById("elapsedChip").textContent = elapsed;
+
+  const badge = `<span class="step-cat-badge cat-${s.category}">${CAT_LABELS[s.category] || s.category}</span>`;
+  document.getElementById("stepHeaderTitle").innerHTML = `${badge} ${escHtml(s.title)}`;
+  document.getElementById("stepHeaderMeta").textContent = s.tool ? `${s.tool} · ${elapsed}` : elapsed;
+
+  let html = "";
+
+  if (s.kind === "user") {
+    html += `<div class="section-label">User Instruction</div>`;
+    html += `<div class="user-box">${escHtml(s.text)}</div>`;
+  } else {
+    if (s.thinking && state.showThinking) {
+      html += `<div class="section-label"><span>🧠 Internal Reasoning (Thinking)</span><span>${s.thinking.length} chars</span></div>`;
+      html += `<div class="thinking-box">${escHtml(s.thinking)}</div>`;
+    }
+    if (s.text) {
+      html += `<div class="section-label">💬 Agent Narration</div>`;
+      html += `<div class="text-box">${escHtml(s.text)}</div>`;
+    }
+    if (s.toolInput) {
+      html += `<div class="section-label"><span>🛠 Tool Input (${escHtml(s.tool || "tool")})</span></div>`;
+      html += `<pre class="code-box">${escHtml(s.toolInput)}</pre>`;
+    }
+    if (s.toolOutput) {
+      html += `<div class="section-label"><span>📤 Tool Output${s.isError ? " (ERROR)" : ""}</span></div>`;
+      html += `<pre class="code-box ${s.isError ? "err" : ""}">${escHtml(s.toolOutput)}</pre>`;
+    }
+    if (!s.thinking && !s.text && !s.toolInput && !s.toolOutput) {
+      html += `<div style="color:var(--muted);font-size:13px;">(No text payload on this step)</div>`;
+    }
+  }
+
+  document.getElementById("stepDetailBody").innerHTML = html;
+}
+
+function renderAll() {
+  renderSidebar();
+  renderHeader();
+  renderTimeline();
+  renderFilmstrip();
+  renderCamera();
+  renderServos();
+  renderStepDetail();
+}
+
+function selectTraj(idx) {
+  stopPlay();
+  state.trajIdx = idx;
+  state.stepIdx = 0;
+  renderAll();
+}
+
+function goToStep(idx) {
+  const tr = getActiveTraj();
+  state.stepIdx = Math.max(0, Math.min(tr.steps.length - 1, idx));
+  renderTimeline();
+  renderFilmstrip();
+  renderCamera();
+  renderServos();
+  renderStepDetail();
+}
+
+function stepBy(delta) {
+  const tr = getActiveTraj();
+  let next = state.stepIdx + delta;
+  while (next >= 0 && next < tr.steps.length) {
+    if (stepMatchesFilter(tr.steps[next])) {
+      goToStep(next);
+      return true;
+    }
+    next += delta;
+  }
+  return false;
+}
+
+function stopPlay() {
+  state.playing = false;
+  if (state.timer) clearInterval(state.timer);
+  state.timer = null;
+  document.getElementById("btnPlay").textContent = "▶ Play";
+}
+
+function togglePlay() {
+  if (state.playing) {
+    stopPlay();
+    return;
+  }
+  state.playing = true;
+  document.getElementById("btnPlay").textContent = "⏸ Pause";
+  state.timer = setInterval(() => {
+    if (!stepBy(1)) stopPlay();
+  }, 1400);
+}
+
+// Wire controls
+document.getElementById("btnPrev").onclick = () => { stopPlay(); stepBy(-1); };
+document.getElementById("btnNext").onclick = () => { stopPlay(); stepBy(1); };
+document.getElementById("btnPlay").onclick = togglePlay;
+document.getElementById("btnToggleThink").onclick = (e) => {
+  state.showThinking = !state.showThinking;
+  e.target.classList.toggle("active", state.showThinking);
+  e.target.textContent = state.showThinking ? "🧠 Thinking: ON" : "🧠 Thinking: OFF";
+  renderStepDetail();
+};
+
+document.querySelectorAll("[data-filter]").forEach(btn => {
+  btn.onclick = () => {
+    state.filter = btn.dataset.filter;
+    document.querySelectorAll("[data-filter]").forEach(b => b.classList.toggle("active", b === btn));
+    renderTimeline();
+  };
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") { e.preventDefault(); stopPlay(); stepBy(1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stopPlay(); stepBy(-1); }
+  else if (e.key === " ") { e.preventDefault(); togglePlay(); }
+  else if (e.key.toLowerCase() === "t") { document.getElementById("btnToggleThink").click(); }
+  else if (e.key === "Escape") { document.getElementById("lightbox").classList.remove("open"); }
+});
+
+// Init on Trajectory 2 or 3? Start at 0 (chronological)
+if (TRAJS.length) renderAll();
+</script>
+</body>
+</html>
