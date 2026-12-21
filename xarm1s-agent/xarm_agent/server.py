@@ -12,7 +12,7 @@ from datetime import datetime
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import camera, config, journal, plan
+from . import camera, config, journal, kin, plan
 from .arm import SERVO_IDS, Arm, ArmError, ArmIOError, degrees, to_range
 
 INSTRUCTIONS = """\
@@ -43,6 +43,8 @@ Multi-step jobs (pick and place):
 - look(save_as="before_step3") keeps the picture on disk so a second agent can compare
   before and after. recent_actions shows what has already been done.
 - grasp closes the gripper gently and reports whether something stopped it.
+- move_tip places the fingertips by centimetres in the arm's own frame, so you need not work out
+  joint angles; arm_status reports the tip in the same frame.
 """
 
 mcp = MCPServer("xarm1s", instructions=INSTRUCTIONS)
@@ -154,6 +156,8 @@ def _status(arm: Arm) -> dict:
         "poses": {name: sorted(int(k) for k in p) for name, p in cfg["poses"].items()},
         "calibrated": cfg["calibrated"],
         "gripper_empty_closed": cfg["gripper_empty_closed"],
+        "tip": {**kin.tip(pos, kin.from_config(cfg)),
+                "note": "estimated from the joint angles, about 1 cm off; arm frame, see move_tip"},
     }
     if _simulating():
         out["simulated"] = True
@@ -166,7 +170,9 @@ def _status(arm: Arm) -> dict:
 def _grab_frame(cfg: dict, index: int):
     if _simulating():
         from . import sim
-        return sim.synthetic_frame(_get_arm().positions())
+        arm = _get_arm()
+        scene = getattr(arm, "sim_controller", None)
+        return scene.frame(index) if hasattr(scene, "frame") else sim.synthetic_frame(arm.positions())
     return camera.grab_frame(index, backend=cfg["camera_backend"])
 
 
@@ -214,6 +220,41 @@ async def nudge_servo(servo_id: int, delta: int, duration_ms: int = 800) -> dict
     """Move a servo relative to where it is now by `delta` units (positive or negative). Use small
     deltas (30-60) to learn which way a joint turns, then call `look`."""
     return await asyncio.to_thread(_with_arm, lambda a: a.nudge(servo_id, delta, duration_ms))
+
+
+@mcp.tool()
+@_friendly
+async def move_tip(forward_cm: float, side_cm: float, height_cm: float, pitch_deg: float | None = None,
+                   gripper: int | None = None, duration_ms: int = 1500, check_only: bool = False) -> dict:
+    """Move the point between the fingertips to a place given in centimetres, in the arm's own frame
+    (it does not depend on where any camera is):
+      forward_cm  out from the base, in the direction the base points at its "forward" position
+      side_cm     sideways; positive is the way the base turns for a HIGHER servo 6
+      height_cm   up from the table (0 = fingertips touching it)
+    pitch_deg: the gripper's angle, 0 = level, -90 = straight down. Leave it out for the reachable
+    pitch closest to -70 (good for picking things up from above).
+    gripper: optionally also set servo 1; it changes how far the fingertips reach.
+    check_only: work out the joints without moving.
+    Servo 2 (wrist roll) is not changed. The geometry is good to about 1 cm, so close in on a target
+    in small steps and look. arm_status shows the current tip in the same frame."""
+    def run(arm: Arm) -> dict:
+        cfg = arm.cfg
+        g = kin.from_config(cfg)
+        pos = arm.positions()
+        grip = pos[1] if gripper is None else int(gripper)
+        limits = {i: config.limits_for(cfg, i) for i in (3, 4, 5, 6)}
+        sol = kin.solve(forward_cm, side_cm, height_cm, grip, limits, pitch=pitch_deg, g=g)
+        targets = dict(sol["joints"])
+        if gripper is not None:
+            targets[1] = grip
+        out = {"pitch_deg": sol["pitch_deg"], "joints": targets}
+        if check_only:
+            return out
+        result = arm.move(targets, duration_ms)
+        result.update(out)
+        result["tip_now"] = kin.tip(result["positions_after"], g)
+        return result
+    return await asyncio.to_thread(_with_arm, run)
 
 
 @mcp.tool()

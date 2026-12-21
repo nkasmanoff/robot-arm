@@ -7,6 +7,7 @@ Bluetooth or a camera. Settings and poses go to ~/.xarm_agent_sim, not your real
 
 The pretend gripper closes towards HIGHER numbers. Set XARM_SIM_OBJECT=600 to put an object
 that stops it at 600 (it stops at 623 when closing on nothing).
+Set XARM_SIM_SCENE=pen for the highlighter-and-paper scene in sim_pen.py.
 """
 from __future__ import annotations
 
@@ -88,10 +89,16 @@ class SimHid:
 
 def make_arm(cfg: dict | None = None) -> Arm:
     object_at = os.environ.get("XARM_SIM_OBJECT")
-    controller = SimController(object_at=int(object_at) if object_at else None)
+    if os.environ.get("XARM_SIM_SCENE") == "pen":
+        from .sim_pen import PenController
+        controller = PenController()
+    else:
+        controller = SimController(object_at=int(object_at) if object_at else None)
     transport = HidTransport(hid_module=SimHid(controller))
     transport.open()
-    return Arm(transport, cfg, sleep=lambda s: time.sleep(min(s, 0.02)))
+    arm = Arm(transport, cfg, sleep=lambda s: time.sleep(min(s, 0.02)))
+    arm.sim_controller = controller
+    return arm
 
 
 def synthetic_frame(positions: dict[int, int], size=(1280, 720)):

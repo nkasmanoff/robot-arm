@@ -347,7 +347,7 @@ class ServerTests(unittest.TestCase):
         names = {t.name for t in asyncio.run(self.server.mcp.list_tools())}
         self.assertEqual(names, {"arm_status", "move_servos", "move_servo", "nudge_servo", "hold_position",
                                  "save_pose", "list_poses", "go_to_pose", "look", "recent_actions",
-                                 "dry_run_plan", "run_plan", "grasp", "measure_empty_grip"})
+                                 "dry_run_plan", "run_plan", "grasp", "measure_empty_grip", "move_tip"})
 
     def test_status_tool(self):
         out = asyncio.run(self.server.arm_status())

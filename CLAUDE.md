@@ -18,7 +18,7 @@ folders to `~/.claude/`.
 ### Rules for the agent that moves the arm
 
 - You are the **orchestrator**. Only you hold the movement tools (`move_servos`, `move_servo`,
-  `nudge_servo`, `go_to_pose`, `run_plan`, `grasp`, `measure_empty_grip`, `hold_position`). The four
+  `nudge_servo`, `go_to_pose`, `move_tip`, `run_plan`, `grasp`, `measure_empty_grip`, `hold_position`). The four
   subagents in `.claude/agents/` are read-only by design (explicit tool lists with no movement tool).
   Do not give a subagent a movement tool, and do not use a wildcard like `mcp__xarm1s__*` in an
   agent's `tools`.

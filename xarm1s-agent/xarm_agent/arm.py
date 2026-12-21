@@ -383,17 +383,20 @@ class Arm:
 
     def grasp(self, close_to: int, servo_id: int = 1, step_units: int = 20, step_ms: int = 200,
               gap_units: int = 25, squeeze_units: int = 8, empty_closed: int | None = None,
-              margin: int = 8) -> dict:
+              margin: int = 8, short_units: int = 8) -> dict:
         """Close one servo (the gripper) in small steps and report whether something stopped it.
 
         The command advances `step_units` at a time. A free servo follows within a few units;
         one blocked by an object falls behind. When the command is more than `gap_units` ahead
-        of the measured position the gripper has stalled. It is then commanded only
+        of the measured position, or it ends more than `short_units` short of the target, the gripper
+        has stalled. It is then commanded only
         `squeeze_units` past where it stopped, so it does not keep crushing the object.
 
         `empty_closed` is where the gripper stops when it closes on nothing (defaults to the
         gripper_empty_closed setting). A stall clearly short of it, by more than `margin`,
-        means something is between the fingers. Without it, `holding` is None for a stall.
+        means something is between the fingers. Without it, `holding` is None for a stall. Reaching
+        `close_to` only counts as "not holding" when close_to is at or past empty_closed; otherwise
+        an object that stops the fingers exactly at close_to would look like air, so it is None.
         """
         if servo_id not in SERVO_IDS:
             raise ArmError(f"Invalid servo id {servo_id}; use 1-6.")
@@ -426,6 +429,8 @@ class Arm:
             if (cmd - pos) * direction > gap_units:
                 stalled = True
                 break
+        if not stalled and (target - pos) * direction > short_units:
+            stalled = True          # stopped short of the last command by less than gap_units
         squeeze = None
         if stalled:
             squeeze = to_range(pos + direction * squeeze_units)
@@ -438,8 +443,16 @@ class Arm:
                              "judged; look at the gripper, or run measure_empty_grip with nothing between the fingers")
             else:
                 holding = (empty_closed - pos) * direction > margin
+        elif empty_closed is not None and (empty_closed - target) * direction <= margin:
+            holding = False        # it closed to where empty fingers meet without being stopped
         else:
-            holding = False        # the servo followed the command all the way: nothing blocked it
+            # It reached close_to, but close_to is short of where empty fingers meet (or that point is
+            # unknown), so an object stopping the fingers exactly there looks the same as nothing.
+            holding = None
+            notes.append("reached close_to without stalling; that can't tell an object from air because "
+                         "close_to is not past the point where empty fingers meet"
+                         + (f" ({empty_closed})" if empty_closed is not None else " (unknown; about 620-625)")
+                         + ". Use a larger close_to so a held object makes the gripper stall, and look")
         return {"servo": servo_id, "started_at": start, "target": target, "stopped_at": pos,
                 "stalled": stalled, "holding": holding, "empty_closed": empty_closed,
                 "squeeze_command": squeeze, "trace": trace, "notes": notes}

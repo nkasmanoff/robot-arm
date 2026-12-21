@@ -156,13 +156,33 @@ class PlanCheckTests(unittest.TestCase):
 
 
 class GraspTests(unittest.TestCase):
-    def test_closing_freely_is_not_holding(self):
+    def test_reaching_a_target_short_of_the_empty_position_is_undecided(self):
         arm, ctrl = sim_arm()
-        res = arm.grasp(600)
+        res = arm.grasp(600, empty_closed=623)
         self.assertFalse(res["stalled"])
-        self.assertFalse(res["holding"])
+        self.assertIsNone(res["holding"])
+        self.assertIn("larger close_to", " ".join(res["notes"]))
         self.assertEqual(res["stopped_at"], 600)
         self.assertEqual(res["trace"][0], 300)
+
+    def test_closing_freely_past_the_empty_position_is_not_holding(self):
+        arm, _ = sim_arm(object_at=640)          # nothing in reach: the fingers meet at 623
+        arm.t._hid.controller.object_at = None
+        res = arm.grasp(625, empty_closed=623)
+        self.assertFalse(res["holding"])
+
+    def test_object_exactly_at_close_to_is_not_reported_as_air(self):
+        # Seen twice on 2026-12-21: a pen stopped the gripper at the target and grasp said holding=false.
+        arm, _ = sim_arm(object_at=610)
+        self.assertIsNot(arm.grasp(610)["holding"], False)
+        self.assertIsNot(arm.grasp(610, empty_closed=623)["holding"], False)
+
+    def test_stopping_a_little_short_of_the_target_is_a_stall(self):
+        # The real pen grasp: command reached 620, gripper stuck at 604, never 25 behind.
+        arm, _ = sim_arm(object_at=604)
+        res = arm.grasp(620, empty_closed=623)
+        self.assertTrue(res["stalled"])
+        self.assertTrue(res["holding"])
 
     def test_object_stalls_the_gripper_and_is_not_crushed(self):
         arm, ctrl = sim_arm(object_at=560)
