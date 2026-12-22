@@ -125,6 +125,22 @@ It uses a drawn side view labelled "SIMULATED CAMERA" and a separate data folder
 pretend an object stops the gripper at that position. It is for trying agents and plans; it says
 nothing about how the real arm behaves.
 
+Task scenes are available with `XARM_SIM_SCENE=pen` and `XARM_SIM_SCENE=nespresso`. The latter
+rehearses opening the top lever on a dimension-informed **Nespresso Essenza Mini** model, taking a
+pod from a bowl, seating it, locking the lid, pressing brew, and confirming coffee in the cup. The
+nominal 33 × 8.4 × 20.4 cm body proportions are stylised, not manufacturer CAD, and feature locations
+must still be measured on the real machine:
+
+```bash
+XARM_SIM_SCENE=nespresso XARM_SIM_CAMERAS=corner,top .venv/bin/xarm-agent serve --simulate
+.venv/bin/python examples/nespresso_demo.py   # checked simulator replay; exports data and pictures
+```
+
+Every scene exposes a standard task contract, recovery playbook, geometry estimates, ground truth,
+and trace format. The Nespresso replay writes `../simulation-tasks/nespresso/`; see
+`../simulation-tasks/README.md` for the rules applying to every new simulation. These artifacts are
+for planning and verification prompts, not replaying simulated coordinates on real hardware.
+
 ## How it protects the arm
 
 - Every target is clamped to your calibrated limits (conservative 150-850 until you calibrate).

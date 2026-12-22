@@ -21,9 +21,11 @@ from __future__ import annotations
 import json
 import math
 import os
+import struct
 
 from . import kin
 from .sim import SimController
+from .sim_task import make_task_bundle, record_trace
 
 PEN_LEN, PEN_R = 11.94, 0.86
 HOLD_AT = 610                                   # the pen stops the gripper here
@@ -31,6 +33,34 @@ PAPER = [(13.3, -0.7), (25.3, 12.5), (49.5, -4.1), (38.1, -21.6)]       # (forwa
 START = {1: 454, 2: 153, 3: 740, 4: 200, 5: 302, 6: 493}
 # What the real arm is like compared with kin.DEFAULT: a guess at a typical 1 cm disagreement.
 WITH_ERROR = kin.Geometry(shoulder_h=7.99, l2=9.04, base_forward=479, c3=459)
+TASK = make_task_bundle(
+    "pen", "Pick up the highlighter and draw on the paper",
+    [
+        {"id": "pick_pen", "goal": "Hold the pen securely", "preconditions": ["Pen and fingertips are visible"],
+         "action_strategy": "Align jaws across the pen, descend, grasp, and lift",
+         "success_evidence": ["Pen moves with gripper and remains held"],
+         "failure_evidence": ["Pen rolls away", "Gripper hits the table"],
+         "recovery": "Reopen, relocate the pen, and correct depth or jaw alignment",
+         "abort_if": ["Fingers or pen are blocked by table"]},
+        {"id": "draw", "goal": "Make ink only on the paper", "preconditions": ["Pen is visibly held"],
+         "action_strategy": "Stand pen upright, locate its shadow, touch paper, then make small moves",
+         "success_evidence": ["Visible ink stroke lies on paper"],
+         "failure_evidence": ["No ink", "Pen or fingers become blocked"],
+         "recovery": "Raise slightly, verify nib orientation and contact, and retry",
+         "abort_if": ["Pen slips", "Nib is outside paper near an obstacle"]},
+        {"id": "verify", "goal": "Verify the result visually", "preconditions": ["Drawing motion has stopped"],
+         "action_strategy": "Lift, keep holding the pen, and inspect the paper",
+         "success_evidence": ["Final picture confirms stroke and held pen"],
+         "failure_evidence": ["Pen dropped", "Stroke absent"],
+         "recovery": "Report the observed result; do not infer success from servo readback",
+         "abort_if": ["Final scene cannot be seen"]},
+    ],
+    [{"failure": "pen_rolled", "evidence": ["Grasp event reports rolling"],
+      "recovery": "Find the new pen location, lower the grasp, and align across it"},
+     {"failure": "table_collision", "evidence": ["Movement stops above target"],
+      "recovery": "Raise and re-evaluate before another approach"}],
+    {"units": "cm", "pen_length": PEN_LEN, "pen_radius": PEN_R,
+     "paper_forward_side_corners": PAPER, "warning": "Approximate fitted geometry, not calibrated trajectory data"})
 CAMERAS = {
     "side": ((26.0, 30.0, -68.0), (21.0, 8.0, 2.0), 58.0),       # like the real camera on 2026-12-21
     "front": ((82.0, 32.0, 10.0), (17.0, 9.0, 0.0), 58.0),       # facing the arm across the paper
@@ -132,7 +162,7 @@ class PenController(SimController):
         self.cameras = parse_cameras(os.environ.get("XARM_SIM_CAMERAS"))
         self.held = None                 # {"s": cm butt->grip, "sign": +-1, "pivot": radians}
         self.ink: list = []              # strokes: lists of (forward, side)
-        self.events: list[str] = []
+        self.trace: list[dict] = []
         self._drawing = False
 
     def pose(self, p):
@@ -150,6 +180,8 @@ class PenController(SimController):
             trial = {i: round(before[i] + (goal[i] - before[i]) * n / steps) for i in goal}
             if not self._step(trial):
                 break
+        duration_ms = struct.unpack_from("<H", packet, 5)[0]
+        record_trace(self, "move", {"targets": goal, "duration_ms": duration_ms})
         self._log()
 
     def _event(self, text):
@@ -260,7 +292,10 @@ class PenController(SimController):
                 "ink_strokes_cm": [round(c, 1) for c in cm], "ink_total_cm": round(sum(cm), 1),
                 "ink": [[(round(x, 1), round(z, 1)) for x, z in s] for s in self.ink],
                 "positions": self.positions, "events": self.events,
-                "cameras": [name for name, _ in self.cameras]}
+                "cameras": [name for name, _ in self.cameras], "task_bundle": self.task_bundle()}
+
+    def task_bundle(self):
+        return TASK
 
     def _log(self):
         path = os.environ.get("XARM_SIM_LOG")

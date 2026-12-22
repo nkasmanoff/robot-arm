@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-22T19:17:17.948125+00:00",
+  "agent": {
+    "provider": "privatemind",
+    "model": "kimi-k3-1-pro",
+    "thinking": "high",
+    "control": "Kimi selected every move via official Python MCP client; the scripted successful replay was not used"
+  },
+  "scene": {
+    "product_name": "Nespresso Essenza Mini",
+    "nominal_geometry": true,
+    "simulation_arm_error": 0,
+    "pod_offset_cm": "0,0",
+    "cameras": "corner,top"
+  },
+  "protocol": {
+    "independent_runs": 3,
+    "fresh_simulators": true,
+    "per_run_timeout_minutes": 5.0,
+    "tool_call_cap": 60,
+    "success_requires": [
+      "pod seated and in chamber",
+      "lid locked",
+      "held is null",
+      "brew complete",
+      "cup 120 ml"
+    ]
+  },
+  "results": [
+    {
+      "run": "pi-arm/runs/20261222-191052-benchmark/20261222-191052-01-kimi-essenza",
+      "success": false,
+      "timed_out": false,
+      "tool_calls": 60,
+      "turns": 52,
+      "model": "kimi-k3-1-pro",
+      "thinking": "high",
+      "wall_time_s": 139.609,
+      "truth": {
+        "product_name": "Nespresso Essenza Mini",
+        "pod_location": "chamber",
+        "pod_seated": false,
+        "held": null,
+        "lid_locked": false,
+        "brew_state": "idle",
+        "cup_fill_ml": 0.0,
+        "events": [
+          "lid handle gripped; follow the lid arc",
+          "lid handle released",
+          "pod gripped; lift vertically to clear the bowl rim",
+          "pod dropped crooked on chamber rim; do not force lid closed",
+          "lid handle gripped; follow the lid arc",
+          "lid will not lock: pod is crooked",
+          "lid remains blocked by a crooked pod",
+          "lid handle gripped; follow the lid arc",
+          "lid will not lock: pod is crooked",
+          "lid handle resisted: follow its vertical arc without pulling sideways",
+          "lid handle released"
+        ]
+      },
+      "usage": {
+        "input_tokens": 1095982,
+        "output_tokens": 8066
+      },
+      "tool_names": {
+        "arm_status": 1,
+        "grasp": 5,
+        "look": 19,
+        "move_servo": 4,
+        "move_tip": 31
+      },
+      "final_text": ""
+    },
+    {
+      "run": "pi-arm/runs/20261222-191052-benchmark/20261222-191312-02-kimi-essenza",
+      "success": false,
+      "timed_out": false,
+      "tool_calls": 54,
+      "turns": 46,
+      "model": "kimi-k3-1-pro",
+      "thinking": "high",
+      "wall_time_s": 122.674,
+      "truth": {
+        "product_name": "Nespresso Essenza Mini",
+        "pod_location": "chamber",
+        "pod_seated": false,
+        "held": "lid",
+        "lid_locked": false,
+        "brew_state": "idle",
+        "cup_fill_ml": 0.0,
+        "events": [
+          "lid handle gripped; follow the lid arc",
+          "lid handle released",
+          "pod gripped; lift vertically to clear the bowl rim",
+          "pod dropped crooked on chamber rim; do not force lid closed",
+          "lid handle gripped; follow the lid arc",
+          "lid will not lock: pod is crooked",
+          "lid remains blocked by a crooked pod",
+          "lid handle gripped; follow the lid arc",
+          "lid will not lock: pod is crooked"
+        ]
+      },
+      "usage": {
+        "input_tokens": 910229,
+        "output_tokens": 5964
+      },
+      "tool_names": {
+        "arm_status": 3,
+        "grasp": 4,
+        "look": 22,
+        "move_servo": 6,
+        "move_servos": 1,
+        "move_tip": 16,
+        "nudge_servo": 2
+      },
+      "final_text": "Stopped. The pod was lifted from the bowl and seated in the capsule chamber.\n\nThe lid closed only to **18\u00b0**, not fully locked. Subsequent arm and gripper commands stopped producing movement, so I did not press brew.\n\nFinal camera evidence on both cameras shows **POD CHAMBER | LID 18 deg** and **IDLE | CUP 0 ml**. Brewing did not complete, and a 120 ml cup was not verified."
+    },
+    {
+      "run": "pi-arm/runs/20261222-191052-benchmark/20261222-191514-03-kimi-essenza",
+      "success": false,
+      "timed_out": false,
+      "tool_calls": 60,
+      "turns": 57,
+      "model": "kimi-k3-1-pro",
+      "thinking": "high",
+      "wall_time_s": 122.989,
+      "truth": {
+        "product_name": "Nespresso Essenza Mini",
+        "pod_location": "chamber",
+        "pod_seated": false,
+        "held": null,
+        "lid_locked": false,
+        "brew_state": "idle",
+        "cup_fill_ml": 0.0,
+        "events": [
+          "lid handle gripped; follow the lid arc",
+          "lid handle released",
+          "pod gripped; lift vertically to clear the bowl rim",
+          "pod dropped crooked on chamber rim; do not force lid closed",
+          "lid handle gripped; follow the lid arc",
+          "lid will not lock: pod is crooked",
+          "lid remains blocked by a crooked pod"
+        ]
+      },
+      "usage": {
+        "input_tokens": 1260971,
+        "output_tokens": 6269
+      },
+      "tool_names": {
+        "arm_status": 1,
+        "grasp": 6,
+        "look": 24,
+        "move_servo": 5,
+        "move_tip": 24
+      },
+      "final_text": ""
+    }
+  ],
+  "aggregate": {
+    "successes": 0,
+    "trials": 3,
+    "success_rate": 0.0,
+    "wall_time_all_runs": {
+      "mean_s": 128.424,
+      "median_s": 122.989,
+      "max_s": 139.609
+    },
+    "wall_time_successful_runs": {
+      "mean_s": null,
+      "median_s": null,
+      "max_s": null
+    }
+  },
+  "scripted_baseline": {
+    "wall_time_s": 1.346,
+    "success": true,
+    "note": "Deterministic controller replay, separate from model trials"
+  },
+  "limitations": [
+    "Small repeatability sample, not a statistical reliability estimate",
+    "Same nominal scene in each run; no collision/force/thermal validation",
+    "Wall time includes model inference, MCP operations, image transfer, and simulator startup"
+  ]
+}

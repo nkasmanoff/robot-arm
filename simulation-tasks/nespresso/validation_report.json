@@ -1,0 +1,170 @@
+{
+  "scene": "nespresso",
+  "simulation_complete": true,
+  "hardware_tested": false,
+  "real_world_approved": false,
+  "ground_truth": {
+    "schema_version": 1,
+    "scene": "nespresso",
+    "product_name": "Nespresso Essenza Mini",
+    "pod_location": "chamber",
+    "pod_seated": true,
+    "held": null,
+    "lid_angle_deg": 6.4,
+    "lid_locked": true,
+    "button_pressed": false,
+    "brew_state": "complete",
+    "brew_elapsed_s": 8.0,
+    "cup_fill_ml": 120.0,
+    "pod": {
+      "centre": [
+        18.0,
+        17.0,
+        2.5
+      ],
+      "yaw": 6.960000000000001,
+      "tilt": 0.0
+    },
+    "positions": {
+      "1": 623,
+      "2": 525,
+      "3": 848,
+      "4": 299,
+      "5": 203,
+      "6": 525
+    },
+    "events": [
+      "lid handle gripped; follow the lid arc",
+      "lid handle released",
+      "pod gripped; lift vertically to clear the bowl rim",
+      "pod seated in chamber",
+      "lid handle gripped; follow the lid arc",
+      "lid handle released at the closed, locked stop",
+      "brew started",
+      "brew complete: coffee is in the cup"
+    ],
+    "cameras": [
+      "corner",
+      "top"
+    ],
+    "complete": true
+  },
+  "checkpoints": {
+    "lid_open": {
+      "schema_version": 1,
+      "scene": "nespresso",
+      "product_name": "Nespresso Essenza Mini",
+      "pod_location": "bowl",
+      "pod_seated": false,
+      "held": null,
+      "lid_angle_deg": 100.0,
+      "lid_locked": false,
+      "button_pressed": false,
+      "brew_state": "idle",
+      "brew_elapsed_s": 0.0,
+      "cup_fill_ml": 0.0,
+      "cameras": [
+        "corner",
+        "top"
+      ],
+      "complete": false
+    },
+    "pod_held": {
+      "schema_version": 1,
+      "scene": "nespresso",
+      "product_name": "Nespresso Essenza Mini",
+      "pod_location": "held",
+      "pod_seated": false,
+      "held": "pod",
+      "lid_angle_deg": 100.0,
+      "lid_locked": false,
+      "button_pressed": false,
+      "brew_state": "idle",
+      "brew_elapsed_s": 0.0,
+      "cup_fill_ml": 0.0,
+      "cameras": [
+        "corner",
+        "top"
+      ],
+      "complete": false
+    },
+    "pod_seated": {
+      "schema_version": 1,
+      "scene": "nespresso",
+      "product_name": "Nespresso Essenza Mini",
+      "pod_location": "chamber",
+      "pod_seated": true,
+      "held": null,
+      "lid_angle_deg": 100.0,
+      "lid_locked": false,
+      "button_pressed": false,
+      "brew_state": "idle",
+      "brew_elapsed_s": 0.0,
+      "cup_fill_ml": 0.0,
+      "cameras": [
+        "corner",
+        "top"
+      ],
+      "complete": false
+    },
+    "lid_locked": {
+      "schema_version": 1,
+      "scene": "nespresso",
+      "product_name": "Nespresso Essenza Mini",
+      "pod_location": "chamber",
+      "pod_seated": true,
+      "held": null,
+      "lid_angle_deg": 6.4,
+      "lid_locked": true,
+      "button_pressed": false,
+      "brew_state": "idle",
+      "brew_elapsed_s": 0.0,
+      "cup_fill_ml": 0.0,
+      "cameras": [
+        "corner",
+        "top"
+      ],
+      "complete": false
+    },
+    "brew_started": {
+      "schema_version": 1,
+      "scene": "nespresso",
+      "product_name": "Nespresso Essenza Mini",
+      "pod_location": "chamber",
+      "pod_seated": true,
+      "held": null,
+      "lid_angle_deg": 6.4,
+      "lid_locked": true,
+      "button_pressed": false,
+      "brew_state": "brewing",
+      "brew_elapsed_s": 2.3,
+      "cup_fill_ml": 34.5,
+      "cameras": [
+        "corner",
+        "top"
+      ],
+      "complete": false
+    },
+    "brew_complete": {
+      "schema_version": 1,
+      "scene": "nespresso",
+      "product_name": "Nespresso Essenza Mini",
+      "pod_location": "chamber",
+      "pod_seated": true,
+      "held": null,
+      "lid_angle_deg": 6.4,
+      "lid_locked": true,
+      "button_pressed": false,
+      "brew_state": "complete",
+      "brew_elapsed_s": 8.0,
+      "cup_fill_ml": 120.0,
+      "cameras": [
+        "corner",
+        "top"
+      ],
+      "complete": true
+    }
+  },
+  "movement_count": 95,
+  "verification_note": "Checks simulator state only; synthetic images and coordinates are not real-world validation."
+}

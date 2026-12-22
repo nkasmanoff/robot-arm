@@ -7,7 +7,8 @@ Bluetooth or a camera. Settings and poses go to ~/.xarm_agent_sim, not your real
 
 The pretend gripper closes towards HIGHER numbers. Set XARM_SIM_OBJECT=600 to put an object
 that stops it at 600 (it stops at 623 when closing on nothing).
-Set XARM_SIM_SCENE=pen for the highlighter-and-paper scene in sim_pen.py.
+Set XARM_SIM_SCENE=pen or nespresso for a task scene. Every scene exports the standard
+agent-facing task bundle defined in sim_task.py.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import struct
 import time
 
 from .arm import Arm, HidTransport
+from .sim_task import make_task_bundle
 
 EMPTY_CLOSED = 623
 
@@ -28,6 +30,8 @@ class SimController:
         self.battery_mv = battery_mv
         self.inbox: list[bytes] = []
         self.moves: list[tuple[dict, int]] = []
+        self.trace: list[dict] = []
+        self.events: list[str] = []
 
     def _reply(self, cmd: int, params: bytes) -> None:
         self.inbox.append((bytes([0x55, 0x55, len(params) + 2, cmd]) + params).ljust(64, b"\x00"))
@@ -44,12 +48,32 @@ class SimController:
                     pos = min(pos, self.object_at if self.object_at is not None else EMPTY_CLOSED)
                 moved[sid] = pos
                 self.positions[sid] = pos
-            self.moves.append((moved, struct.unpack_from("<H", params, 1)[0]))
+            duration_ms = struct.unpack_from("<H", params, 1)[0]
+            self.moves.append((moved, duration_ms))
+            self.trace.append({"index": len(self.trace), "action": "move",
+                               "arguments": {"targets": moved, "duration_ms": duration_ms},
+                               "positions_after": dict(self.positions), "state_after": {"status": "ready"},
+                               "new_events": []})
         elif cmd == 0x15:
             ids = list(params[1:1 + params[0]])
             self._reply(0x15, bytes([len(ids)]) + b"".join(struct.pack("<Bh", i, self.positions[i]) for i in ids))
         elif cmd == 0x0F:
             self._reply(0x0F, struct.pack("<H", self.battery_mv))
+
+    def task_bundle(self):
+        """A baseline bundle even for the low-level synthetic arm; task scenes must enrich it."""
+        step = {"id": "checked_move", "goal": "Exercise the normal movement and inspection workflow",
+                "preconditions": ["Simulation is enabled"], "action_strategy": "Command a small move and inspect its result",
+                "success_evidence": ["Measured positions match the command"], "failure_evidence": ["Position readback differs"],
+                "recovery": "Stop, inspect, and revise the command", "abort_if": ["Any real hardware is unexpectedly present"]}
+        return make_task_bundle(
+            "default", "Exercise an arm controller without physical hardware", [step],
+            [{"failure": "movement_mismatch", "evidence": ["Unexpected positions"], "recovery": "Stop and inspect"}],
+            {"units": "servo units", "model": "instant low-level controller, no calibrated geometry"})
+
+    def truth(self):
+        return {"schema_version": 1, "scene": "default", "positions": self.positions,
+                "events": self.events, "task_bundle": self.task_bundle()}
 
 
 class _Device:
@@ -89,11 +113,17 @@ class SimHid:
 
 def make_arm(cfg: dict | None = None) -> Arm:
     object_at = os.environ.get("XARM_SIM_OBJECT")
-    if os.environ.get("XARM_SIM_SCENE") == "pen":
+    scene = os.environ.get("XARM_SIM_SCENE", "default").lower()
+    if scene == "pen":
         from .sim_pen import PenController
         controller = PenController()
-    else:
+    elif scene == "nespresso":
+        from .sim_nespresso import NespressoController
+        controller = NespressoController()
+    elif scene == "default":
         controller = SimController(object_at=int(object_at) if object_at else None)
+    else:
+        raise ValueError(f"Unknown XARM_SIM_SCENE {scene!r}; choose default, pen, or nespresso")
     transport = HidTransport(hid_module=SimHid(controller))
     transport.open()
     arm = Arm(transport, cfg, sleep=lambda s: time.sleep(min(s, 0.02)))

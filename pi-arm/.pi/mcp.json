@@ -6,7 +6,10 @@
       "args": [],
       "env": {
         "XARM_MODE": "${XARM_MODE}",
+        "XARM_SIM_SCENE": "${XARM_SIM_SCENE}",
+        "XARM_SIM_ERROR": "${XARM_SIM_ERROR}",
         "XARM_SIM_PEN": "${XARM_SIM_PEN}",
+        "XARM_SIM_POD": "${XARM_SIM_POD}",
         "XARM_SIM_LOG": "${XARM_SIM_LOG}",
         "XARM_AGENT_HOME": "${XARM_AGENT_HOME}",
         "XARM_SIM_CAMERAS": "${XARM_SIM_CAMERAS}"

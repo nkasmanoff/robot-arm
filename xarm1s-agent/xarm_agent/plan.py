@@ -155,7 +155,13 @@ def check(steps, start: dict[int, int], cfg: dict) -> dict:
 def _run_step(arm, step: dict) -> dict:
     action = step["action"]
     if action == "wait":
-        arm._sleep(step["ms"] / 1000)
+        seconds = step["ms"] / 1000
+        scene = getattr(arm, "sim_controller", None)
+        if scene is not None and hasattr(scene, "advance"):
+            from .sim_task import record_trace
+            scene.advance(seconds)
+            record_trace(scene, "wait", {"ms": step["ms"]})
+        arm._sleep(seconds)
         return {"waited_ms": step["ms"]}
     if action == "nudge":
         return arm.nudge(step["servo_id"], step["delta"], step["duration_ms"])

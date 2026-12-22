@@ -43,6 +43,11 @@ if "-v" in sys.argv:
 truth = run / "truth.json"
 if truth.exists():
     t = json.loads(truth.read_text())
-    print("TRUTH: held", t["held"], "| ink cm", t["ink_strokes_cm"], "| nib height cm", t["nib_height_cm"])
+    if t.get("scene") == "nespresso":
+        print("TRUTH:", t.get("product_name"), "| complete", t["complete"], "| pod", t["pod_location"],
+              "seated" if t["pod_seated"] else "not seated", "| lid locked", t["lid_locked"],
+              "| brew", t["brew_state"], "| cup ml", t["cup_fill_ml"])
+    else:
+        print("TRUTH: held", t["held"], "| ink cm", t["ink_strokes_cm"], "| nib height cm", t["nib_height_cm"])
     print("events:", *t["events"], sep="\n  ")
 print("MODEL SAID:", texts[-1] if texts else "(nothing)")

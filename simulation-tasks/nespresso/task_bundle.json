@@ -1,0 +1,238 @@
+{
+  "schema_version": 1,
+  "scene": "nespresso",
+  "goal": "Take a pod from a bowl, load the machine, close its lid, press brew, and verify coffee",
+  "task_contract": {
+    "steps": [
+      {
+        "id": "open_lid",
+        "goal": "Expose the pod chamber",
+        "preconditions": [
+          "Arm and machine are visibly clear of people and obstacles"
+        ],
+        "action_strategy": "Grasp the lid handle, follow its articulated arc, and release only when it stays open",
+        "success_evidence": [
+          "Lid remains open and chamber is visible"
+        ],
+        "failure_evidence": [
+          "Handle missed",
+          "Lid moves outside its expected arc"
+        ],
+        "recovery": "Release, withdraw, inspect, and approach the handle again",
+        "abort_if": [
+          "Arm is blocked",
+          "Fingers collide with machine"
+        ],
+        "transfer_note": "Use observations and checked relative moves; never replay coordinates without calibration."
+      },
+      {
+        "id": "pick_pod",
+        "goal": "Lift one pod clear of the bowl",
+        "preconditions": [
+          "Lid opening is complete or no longer obstructs later motion"
+        ],
+        "action_strategy": "Open gripper, align across pod, descend gradually, grasp, then lift vertically before translating",
+        "success_evidence": [
+          "Pod is visibly held",
+          "Pod bottom is above bowl rim"
+        ],
+        "failure_evidence": [
+          "Pod stays in bowl",
+          "Pod tips or bowl rim blocks lift"
+        ],
+        "recovery": "Raise if rim contact occurs, reopen, re-centre, and retry at most twice",
+        "abort_if": [
+          "Pod is crushed",
+          "Movement remains blocked"
+        ],
+        "transfer_note": "Use observations and checked relative moves; never replay coordinates without calibration."
+      },
+      {
+        "id": "seat_pod",
+        "goal": "Seat the pod flat in the open chamber",
+        "preconditions": [
+          "Pod is held and clear of the bowl",
+          "Lid is fully open"
+        ],
+        "action_strategy": "Translate above the chamber, align by camera, lower slowly, and release near the seat",
+        "success_evidence": [
+          "Pod sits flat inside chamber",
+          "Gripper opens empty"
+        ],
+        "failure_evidence": [
+          "Pod is tilted",
+          "Pod is on machine or table"
+        ],
+        "recovery": "Withdraw and retrieve a dropped pod; do not force the lid onto a crooked pod",
+        "abort_if": [
+          "Pod location is unknown"
+        ],
+        "transfer_note": "Use observations and checked relative moves; never replay coordinates without calibration."
+      },
+      {
+        "id": "close_lid",
+        "goal": "Close and lock the lid",
+        "preconditions": [
+          "Pod is confirmed seated",
+          "Fingers are clear of chamber"
+        ],
+        "action_strategy": "Withdraw, grasp the open handle, follow the closing arc, and release at the closed stop",
+        "success_evidence": [
+          "Lid is closed and locked",
+          "Fingers have withdrawn"
+        ],
+        "failure_evidence": [
+          "Lid springs back",
+          "Lid will not lock"
+        ],
+        "recovery": "Reopen only after fingers are clear; inspect pod seating",
+        "abort_if": [
+          "Unexpected resistance",
+          "Anything is inside the chamber"
+        ],
+        "transfer_note": "Use observations and checked relative moves; never replay coordinates without calibration."
+      },
+      {
+        "id": "press_button",
+        "goal": "Start brewing without another forceful motion",
+        "preconditions": [
+          "Pod is seated and lid is locked"
+        ],
+        "action_strategy": "Withdraw to a safe approach, close the empty gripper, touch the button, then retract",
+        "success_evidence": [
+          "Brew indicator starts",
+          "Coffee stream is visible"
+        ],
+        "failure_evidence": [
+          "No brew response",
+          "Button is approached sideways"
+        ],
+        "recovery": "Retract and inspect lid and pod state; never keep increasing force",
+        "abort_if": [
+          "Machine moves",
+          "Unexpected heat, liquid, or obstruction"
+        ],
+        "transfer_note": "Use observations and checked relative moves; never replay coordinates without calibration."
+      },
+      {
+        "id": "verify_brew",
+        "goal": "Confirm completion from camera evidence",
+        "preconditions": [
+          "Brewing has started"
+        ],
+        "action_strategy": "Keep the arm clear, wait through deterministic simulated brew time, and inspect the cup",
+        "success_evidence": [
+          "Coffee is visibly in cup and brew state is complete"
+        ],
+        "failure_evidence": [
+          "Stream stops early",
+          "Cup is displaced"
+        ],
+        "recovery": "Stop and report the observed state",
+        "abort_if": [
+          "Leak, spill, smoke, heat, or real-machine abnormality"
+        ],
+        "transfer_note": "Use observations and checked relative moves; never replay coordinates without calibration."
+      }
+    ]
+  },
+  "recovery_playbook": [
+    {
+      "failure": "missed_pod",
+      "evidence": [
+        "Pod remains in bowl",
+        "Gripper closes to empty stop"
+      ],
+      "recovery": "Reopen, re-align by camera, descend gently; do not repeat an identical blocked move"
+    },
+    {
+      "failure": "bowl_rim_collision",
+      "evidence": [
+        "Movement stops while pod edge is below rim"
+      ],
+      "recovery": "Return toward bowl centre if clear, lift vertically above the rim, then translate"
+    },
+    {
+      "failure": "pod_not_seated",
+      "evidence": [
+        "Pod is tilted, on the rim, or outside the chamber"
+      ],
+      "recovery": "Keep lid open, withdraw fingers, retrieve and reseat; do not close over it"
+    },
+    {
+      "failure": "lid_obstructed",
+      "evidence": [
+        "Lid angle stops changing",
+        "Fingers remain near chamber"
+      ],
+      "recovery": "Stop closing and withdraw; inspect the pod and chamber"
+    },
+    {
+      "failure": "no_brew",
+      "evidence": [
+        "Button pressed but brew state remains idle"
+      ],
+      "recovery": "Retract and inspect; do not press harder or bypass lid and pod checks"
+    }
+  ],
+  "geometry_estimate": {
+    "units": "cm",
+    "frame": "(forward, height, side), shoulder-frame table origin",
+    "product_name": "Nespresso Essenza Mini",
+    "machine_type": "OriginalLine lever-lid capsule machine",
+    "published_nominal_body_cm": {
+      "depth": 33.0,
+      "width": 8.4,
+      "height": 20.4
+    },
+    "fidelity": "Dimension-informed stylised geometry, not manufacturer CAD; control locations are approximate",
+    "bowl": {
+      "centre_forward_side": [
+        14.0,
+        -10.0
+      ],
+      "radius": 3.5,
+      "rim_height": 2.2
+    },
+    "pod": {
+      "radius": 1.45,
+      "height": 2.2,
+      "start_forward_side": [
+        14.0,
+        -10.0
+      ]
+    },
+    "pod_seat_centre": [
+      18.0,
+      17.0,
+      2.5
+    ],
+    "button": [
+      11.5,
+      20.6,
+      2.5
+    ],
+    "warning": "Nominal synthetic dimensions; conspicuously unsuitable for uncalibrated hardware replay"
+  },
+  "transfer_limitations": [
+    "Simulator-only rehearsal: no claim of real-arm or real-machine safety.",
+    "Servo and Cartesian coordinates are hypotheses requiring real-world calibration and dry-run checks.",
+    "Synthetic camera pixels must not be used as real camera coordinates.",
+    "Contact forces, friction, liquid, heat, and timing are approximate or not modelled.",
+    "Verify every step with real camera evidence; stop before heating or dispensing until separately approved."
+  ],
+  "completion_conditions": [
+    "pod_location == 'chamber'",
+    "lid_locked",
+    "brew_state == 'complete'",
+    "cup_fill_ml == 120"
+  ],
+  "reference_frames": {
+    "lid_open": "reference_frames/lid_open.jpg",
+    "pod_held": "reference_frames/pod_held.jpg",
+    "pod_seated": "reference_frames/pod_seated.jpg",
+    "lid_locked": "reference_frames/lid_locked.jpg",
+    "brew_started": "reference_frames/brew_started.jpg",
+    "brew_complete": "reference_frames/brew_complete.jpg"
+  }
+}

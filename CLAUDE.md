@@ -44,6 +44,12 @@ folders to `~/.claude/`.
 camera view (the picture says "SIMULATED CAMERA"). Use it to exercise agents and plans. It proves
 nothing about the real arm.
 
+Every task scene exposes the standard task bundle documented in `simulation-tasks/README.md`.
+Before reusing a simulated task in the real world, give its contract and recovery playbook to the
+planners and its success/failure evidence to the verifier. Synthetic coordinates and waypoints are
+unverified hypotheses, never prerecorded real-arm commands. Run the checked Nespresso rehearsal
+with `cd xarm1s-agent && .venv/bin/python examples/nespresso_demo.py`.
+
 ## When working on the code
 
 ```bash
