@@ -1,0 +1,22 @@
+# Raspberry Pi 5 requirements for perception service
+# Run on Raspberry Pi OS Bookworm 64-bit
+
+# Core
+numpy>=1.26
+pillow>=10.0
+
+# Camera
+picamera2>=0.3.0
+
+# Optional: Moondream2 via transformers - heavy for Pi, consider quantized version
+# transformers>=4.40
+# torch>=2.1 -- use torch==2.1.0+cpu or torch with XNNPACK
+
+# Tracking
+# opencv-python-headless>=4.8
+
+# Safety
+mediapipe>=0.10.0
+
+# Messaging
+pyyaml>=6.0
