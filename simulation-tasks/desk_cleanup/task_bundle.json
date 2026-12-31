@@ -1,0 +1,71 @@
+{
+  "task_id": "desk_cleanup",
+  "name": "Desk cleanup after work session",
+  "description": "Clear the active work area and return items to home stations using a static 6-DoF desk arm with camera feedback.",
+  "transfer_limitations": [
+    "Static base only, no mobile base. All items must be within the calibrated desk workspace.",
+    "Single arm, no bimanual manipulation.",
+    "Payload limited to light desk items < 200g. No liquid handling.",
+    "No force sensing. Grasp success inferred from stall detection and visual verification.",
+    "Camera-to-robot mapping is uncalibrated; all moves must be verified visually."
+  ],
+  "preconditions": [
+    "Arm calibrated with safe limits 150-850, arm_status readable.",
+    "Home poses saved: home, trash_bin, pen_cup, phone_charger, mail_tray_inbox, mail_tray_file, mug_coaster, drawer_pens.",
+    "Camera permission granted, test image readable.",
+    "Work area free of people and obstacles.",
+    "measure_empty_grip recorded."
+  ],
+  "steps": [
+    {
+      "id": "scan",
+      "action_strategy": "look full frame with grid, scene-analyst reports objects with class and bbox.",
+      "success_evidence": "Object list with class, approximate pixel bbox, and confidence.",
+      "failure_evidence": "No objects detected or camera error.",
+      "recovery": "Retry look with zoom on cluttered region."
+    },
+    {
+      "id": "classify",
+      "action_strategy": "Map detected objects to categories: trash, pen, phone, mail, mug, keep_on_desk.",
+      "success_evidence": "Each object assigned a target home pose.",
+      "failure_evidence": "Unknown object type.",
+      "recovery": "Ask user for classification or skip item."
+    },
+    {
+      "id": "plan_pick_place",
+      "action_strategy": "For each object, generate pick pre-grasp pose, grasp, move to target pose, release. Split into chunks <=6 steps.",
+      "success_evidence": "dry_run_plan passes clamping, speed guard, and predicted end positions.",
+      "failure_evidence": "Plan exceeds limits or predicted collision.",
+      "recovery": "Replan with different approach angle or different gripper height."
+    },
+    {
+      "id": "execute_chunk",
+      "action_strategy": "run_plan with snapshots=true, step-verifier after chunk.",
+      "success_evidence": "Before/after images show object moved, joint positions within plan_tolerance 40.",
+      "failure_evidence": "Joint error, grasp holding false, object dropped.",
+      "recovery": "hold_position, re-look, replan item."
+    }
+  ],
+  "recovery_playbook": {
+    "blocked_joint": "hold_position, re-look, nudge to free, replan.",
+    "grasp_failure": "Re-approach with 20 unit height offset, retry grasp once.",
+    "object_slip": "Abort chunk, return gripper to home, re-classify.",
+    "unknown_object": "Skip and log for manual handling."
+  },
+  "abort_if": [
+    "Person enters workspace",
+    "Arm cannot read positions",
+    "Repeated grasp failures >2 for same item"
+  ],
+  "success_criteria": [
+    "Work area visually clear of loose items",
+    "Pens in pen_cup, phone on phone_charger, mail sorted, mug on coaster",
+    "No items left in original clutter region"
+  ],
+  "failure_criteria": [
+    "Object dropped or damaged",
+    "Arm exceeds calibrated limits",
+    "Task not completed after two replans"
+  ],
+  "notes": "Synthetic coordinates from simulation are unverified hypotheses. Real execution requires visual verification after each chunk."
+}
